@@ -838,25 +838,25 @@ export class CrochetScene3D {
         this.appendSolvedPiece(body.built, makeTransform([0, bodyBottom, 0]), options.renderMode);
       }
 
-      // Arms (yellow shoulder anchored at torso sides, brown hoof hanging outward/forward)
+      // Arms (yellow shoulder tucked inside torso sides, brown hoof hanging outward/forward)
       for (const item of arms) {
-        const armY = bodyBottom + bodyHeight * 0.56;
+        const armY = bodyBottom + bodyHeight * 0.5;
         const armPivot: [number, number, number] = [0, item.full.height, 0];
         if (item.piece.quantity === 2) {
           this.appendSolvedPiece(
             item.built,
-            makeAnchoredTransform([-bodyRadius * 0.88, armY, 0.18], [-0.22, 0, -0.52], armPivot),
+            makeAnchoredTransform([-bodyRadius * 0.72, armY, 0.14], [-0.18, 0, -0.44], armPivot),
             options.renderMode
           );
           this.appendSolvedPiece(
             item.built,
-            makeAnchoredTransform([bodyRadius * 0.88, armY, 0.18], [-0.22, 0, 0.52], armPivot),
+            makeAnchoredTransform([bodyRadius * 0.72, armY, 0.14], [-0.18, 0, 0.44], armPivot),
             options.renderMode
           );
         } else {
           this.appendSolvedPiece(
             item.built,
-            makeAnchoredTransform([bodyRadius * 0.88, armY, 0.18], [-0.22, 0, 0.52], armPivot),
+            makeAnchoredTransform([bodyRadius * 0.72, armY, 0.14], [-0.18, 0, 0.44], armPivot),
             options.renderMode
           );
         }
