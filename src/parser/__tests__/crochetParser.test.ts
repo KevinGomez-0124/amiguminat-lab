@@ -7,12 +7,39 @@ import {
 import { parseCrochetPattern } from '../crochetParser';
 
 describe('parseCrochetPattern', () => {
-  it('valida correctamente los 3 presets (jirafa, bolita, curva) sin errores', () => {
+  it('valida correctamente los 4 presets (jirafa, bolita, curva, calabaza) sin errores', () => {
     for (const preset of Object.values(PATTERN_PRESETS)) {
       const parsed = parseCrochetPattern(preset.pattern, DEFAULT_YARN_PALETTE);
       expect(parsed.hasErrors, `Preset ${preset.id} debería ser válido`).toBe(false);
       expect(parsed.errorRoundsCount).toBe(0);
     }
+
+    const pumpkin = parseCrochetPattern(PATTERN_PRESETS.calabaza.pattern, DEFAULT_YARN_PALETTE);
+    expect(pumpkin.pieces[0].ribsCount).toBe(6);
+    expect(pumpkin.pieces[1].name).toBe('TALLO');
+  });
+
+  it('acepta literalmente el patrón de calabaza con emojis, flechas, rangos y prosa en español', () => {
+    const naturalPumpkin = `🟠 CUERPO DE LA CALABAZA
+1️⃣ Ronda 1: MR → 6 pb dentro (6)
+2️⃣ Ronda 2: aum × 6 (12)
+3️⃣ Ronda 3: (pb, aum) × 6 (18)
+4️⃣ Ronda 4: (2 pb, aum) × 6 (24)
+5️⃣ Rondas 5–9: pb en cada punto (24)
+6️⃣ Ronda 10: (2 pb, dis) × 6 (18)
+7️⃣ Ronda 11: (pb, dis) × 6 (12)
+8️⃣ Rellena con fibra antes de cerrar
+9️⃣ Cierra con dis × 6 y remata`;
+
+    const parsed = parseCrochetPattern(naturalPumpkin, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.errorRoundsCount).toBe(0);
+    expect(parsed.pieces).toHaveLength(1);
+    expect(parsed.pieces[0].name).toBe('CUERPO DE LA CALABAZA');
+    expect(parsed.pieces[0].rounds).toHaveLength(12);
+    expect(parsed.totalStitches).toBe(216);
+    expect(parsed.pieces[0].rounds[0].colorName).toBe('Naranja');
+    expect(parsed.pieces[0].rounds[11].producedCount).toBe(6);
   });
 
   it('valida correctamente el patrón precargado de la jirafita AMIGUMINAT', () => {

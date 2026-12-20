@@ -31,11 +31,13 @@ type PieceRole =
   | 'ear'
   | 'horn'
   | 'tail'
+  | 'stem'
+  | 'leaf'
   | 'other';
 
 function detectPieceRole(pieceName: string): PieceRole {
   const norm = normalizeText(pieceName);
-  if (/(cuerpo|torso|panza|barriga)/.test(norm)) return 'body';
+  if (/(cuerpo|torso|panza|barriga|calabaza)/.test(norm)) return 'body';
   if (/(cabeza|craneo)/.test(norm)) return 'head';
   if (/(pata|pierna|pie)/.test(norm)) return 'leg';
   if (/(brazo|ala|mano)/.test(norm)) return 'arm';
@@ -43,6 +45,8 @@ function detectPieceRole(pieceName: string): PieceRole {
   if (/oreja/.test(norm)) return 'ear';
   if (/(cuern|osicono|antena)/.test(norm)) return 'horn';
   if (/(cola|rabito|rabo)/.test(norm)) return 'tail';
+  if (/(tallo|cabito|pedunculo|ramita|palito)/.test(norm)) return 'stem';
+  if (/(hoja|hojita)/.test(norm)) return 'leaf';
   return 'other';
 }
 
@@ -394,7 +398,7 @@ function makePieceCacheKey(
   visibleCount: number,
   stitchStyle: StitchStyle
 ): string {
-  let sig = `${piece.id}|${visibleCount}|${stitchStyle}`;
+  let sig = `${piece.id}|${piece.ribsCount}|${visibleCount}|${stitchStyle}`;
   for (let i = 0; i < visibleCount; i += 1) {
     const r = piece.rounds[i];
     sig += `|${r.roundNumber}:${r.producedCount}:${r.consumedCount}:${r.loopMode}:${r.colorHex}`;
@@ -767,6 +771,8 @@ export class CrochetScene3D {
       const ears = rolePieces.filter((x) => x.role === 'ear');
       const horns = rolePieces.filter((x) => x.role === 'horn');
       const tails = rolePieces.filter((x) => x.role === 'tail');
+      const stems = rolePieces.filter((x) => x.role === 'stem');
+      const leaves = rolePieces.filter((x) => x.role === 'leaf');
       const others = rolePieces.filter((x) => x.role === 'other');
 
       const legHeight = legs[0]?.full.height ?? 0;
@@ -939,6 +945,31 @@ export class CrochetScene3D {
           options.renderMode
         );
       }
+
+      // Stem (centered on top crown, nestled inside pumpkin dimple when ribbed)
+      const crownY =
+        (body?.piece.ribsCount ?? 0) >= 4 ? bodyTop - bodyHeight * 0.14 : bodyTop;
+      for (const item of stems) {
+        const stemY = crownY - item.full.height * 0.18;
+        this.appendSolvedPiece(
+          item.built,
+          makeTransform([0, stemY, 0], [0, 0, 0.14]),
+          options.renderMode
+        );
+      }
+
+      // Leaf (attached at base of stem, angled outward across the crown)
+      const stemRadius = stems[0]?.full.maxRadius ?? 0.36;
+      leaves.forEach((item, idx) => {
+        const angle = idx * 1.15;
+        const offsetX = Math.cos(angle) * stemRadius * 1.15;
+        const offsetZ = Math.sin(angle) * stemRadius * 1.15;
+        this.appendSolvedPiece(
+          item.built,
+          makeTransform([offsetX, crownY - 0.06, offsetZ], [0.06, -angle, -0.82]),
+          options.renderMode
+        );
+      });
 
       // Unrecognized standalone pieces arranged neatly (or centered if single piece!)
       if (!body && !head && legs.length === 0 && others.length === 1 && others[0].piece.quantity === 1) {

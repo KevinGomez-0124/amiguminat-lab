@@ -628,6 +628,55 @@ export function solveCrochetPiece(
     }
   }
 
+  // Optional pumpkin rib sculpting (e.g. "Gajos: 6" or "Gajos: 8")
+  if (
+    _piece.ribsCount >= 4 &&
+    rings.length >= 4
+  ) {
+    let rawMinY = Infinity;
+    let rawMaxY = -Infinity;
+    let rawSumX = 0;
+    let rawSumZ = 0;
+    for (let i = 0; i < nodeCount; i += 1) {
+      const y = positions[i * 3 + 1];
+      if (y < rawMinY) rawMinY = y;
+      if (y > rawMaxY) rawMaxY = y;
+      rawSumX += positions[i * 3];
+      rawSumZ += positions[i * 3 + 2];
+    }
+    const rawH = Math.max(1e-4, rawMaxY - rawMinY);
+    const midY = (rawMinY + rawMaxY) * 0.5;
+    const cx = rawSumX / Math.max(1, nodeCount);
+    const cz = rawSumZ / Math.max(1, nodeCount);
+    const ribs = _piece.ribsCount;
+    const squashY = 0.78;
+
+    for (let i = 0; i < nodeCount; i += 1) {
+      const dx = positions[i * 3] - cx;
+      const dy = positions[i * 3 + 1] - midY;
+      const dz = positions[i * 3 + 2] - cz;
+      const yNorm = Math.max(0, Math.min(1, (positions[i * 3 + 1] - rawMinY) / rawH));
+      const r = Math.hypot(dx, dz);
+      const theta = Math.atan2(dz, dx);
+
+      // Vertical envelope is 0 at poles and 1 at equator
+      const env = Math.sin(Math.PI * yNorm);
+      // Narrow indentation grooves between plump rounded lobes
+      const groove = Math.pow(0.5 + 0.5 * Math.cos(ribs * theta), 3.0);
+      const radialScale = 1.06 - 0.22 * groove * env;
+
+      if (r > 1e-4) {
+        positions[i * 3] = cx + dx * radialScale;
+        positions[i * 3 + 2] = cz + dz * radialScale;
+      }
+
+      // Gently squash pumpkin height and dimple poles where yarn pulls tight
+      const poleDip = Math.pow(Math.abs(yNorm - 0.5) * 2, 2.2) * (rawH * 0.14);
+      const signedDip = dy >= 0 ? -poleDip : poleDip;
+      positions[i * 3 + 1] = midY + dy * squashY + signedDip;
+    }
+  }
+
   // Normalize vertical position so bottom sits cleanly at y = 0
   let minY = Infinity;
   let maxY = -Infinity;

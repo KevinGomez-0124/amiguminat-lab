@@ -135,6 +135,93 @@ export function resolveColor(rawName: string, palette: YarnColor[]): { name: str
   };
 }
 
+const EMOJI_COLOR_HINTS: Array<{ emoji: string; color: string }> = [
+  { emoji: '🟠', color: 'naranja' },
+  { emoji: '🟡', color: 'amarillo' },
+  { emoji: '🟢', color: 'verde' },
+  { emoji: '🟤', color: 'café' },
+  { emoji: '⚪', color: 'blanco' },
+  { emoji: '⚫', color: 'negro' },
+  { emoji: '🔴', color: 'rojo' },
+  { emoji: '🔵', color: 'azul' },
+  { emoji: '🟣', color: 'morado' },
+  { emoji: '🩷', color: 'rosa coral' },
+];
+
+function stripLeadingDecorations(rawLine: string): { text: string; emojiColorHint: string | null } {
+  let text = rawLine.trim();
+  let emojiColorHint: string | null = null;
+
+  // Detect leading color circle emoji hint before stripping
+  for (const hint of EMOJI_COLOR_HINTS) {
+    if (text.startsWith(hint.emoji)) {
+      emojiColorHint = hint.color;
+      break;
+    }
+  }
+
+  // Keep # or // comment lines intact
+  if (text.startsWith('#') || text.startsWith('//')) {
+    return { text, emojiColorHint: null };
+  }
+
+  // Strip leading keycap digits (1️⃣, 2️⃣, ...), emojis, variation selectors, bullets
+  let prev = '';
+  while (text !== prev) {
+    prev = text;
+    text = text
+      .replace(/^\d+\uFE0F?\u20E3\s*/, '')
+      .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u, '')
+      .replace(/^[•▪▸►‣⁃◦–—\-*]\s+/, '')
+      .trim();
+  }
+
+  return { text, emojiColorHint };
+}
+
+function matchRibsDirective(line: string): number | null {
+  const trimmed = line.trim();
+  const patterns = [
+    /^gajos\s*(?::\s*|\s+)(\d+)\s*$/i,
+    /^esculpir\s*(?::\s*|\s+)(\d+)\s*(?:gajos?)?\s*$/i,
+  ];
+  for (const regex of patterns) {
+    const m = trimmed.match(regex);
+    if (m) {
+      const value = Number(m[1]);
+      if (Number.isNaN(value) || value <= 0) return 0;
+      return Math.min(16, Math.max(4, value));
+    }
+  }
+  return null;
+}
+
+function matchInstructiveNote(line: string): boolean {
+  const norm = normalizeText(line);
+  if (!norm) return false;
+  return /^(?:rellena(?:r)?|relleno|cose(?:r)?|pega(?:r)?|deja(?:r)?\s+hebra|coloca(?:r)?\s+(?:los\s+)?ojos|pon(?:er)?\s+(?:los\s+)?ojos|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:la\s+)?hebra|remata(?:r)?|arma(?:r)?|borda(?:r)?|pasa(?:r)?\s+(?:la\s+)?hebra|frunce(?:r)?|nota:|tip:|consejo:)\b/.test(
+    norm
+  );
+}
+
+function extractClosingProseExpr(line: string): string | null {
+  const trimmed = line.trim();
+  const leadMatch = trimmed.match(
+    /^(?:cierra|cerrar|termina|terminar|finaliza|finalizar|haz|hacer|teje|tejer)\s+(?:con\s+)?(.+)$/i
+  );
+  if (!leadMatch) return null;
+
+  let body = leadMatch[1].trim();
+  body = body
+    .replace(
+      /\s*,?\s*(?:y\s+)?(?:remata(?:r)?|cierra(?:\s+el\s+agujero)?|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:la\s+)?hebra|deja(?:r)?\s+hebra.*)\s*[.]*$/i,
+      ''
+    )
+    .trim();
+
+  return body || null;
+}
+
 function matchStandaloneColorLine(line: string): string | null {
   const trimmed = line.trim();
   const patterns = [
@@ -164,11 +251,11 @@ interface RoundHeaderMatch {
 function matchRoundHeader(line: string): RoundHeaderMatch | null {
   const trimmed = line.trim();
   const patterns = [
-    // 6v-8v: ..., 6-8v: ..., 6v - 8v ..., 1v: ...
-    /^(?:vueltas?|vta\.?|v|r)\s*(\d+)\s*v?\s*(?:[-–a]|al)\s*(?:vueltas?|vta\.?|v|r)?\s*(\d+)\s*v?(?:\s*[:.]\s*|\s+)(.+)$/i,
-    /^(\d+)\s*v?\s*(?:[-–]|al)\s*(\d+)\s*v(?:\s*[:.]\s*|\s+)(.+)$/i,
-    /^(\d+)\s*v(?:\s*[-–]\s*(\d+)\s*v?)?(?:\s*[:.]\s*|\s+)(.+)$/i,
-    /^(?:vuelta|vta\.?|r)\s*(\d+)(?:\s*[:.]\s*|\s+)(.+)$/i,
+    // Rondas 5–9:, Vueltas 5 a 9:, Filas 5-9:, 6v-8v:, 6-8v:
+    /^(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|v|r)\s*(\d+)\s*v?\s*(?:[-–—]|al?|a\s+la)\s*(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|v|r)?\s*(\d+)\s*v?(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
+    /^(\d+)\s*v?\s*(?:[-–—]|al?)\s*(\d+)\s*v(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
+    /^(\d+)\s*v(?:\s*[-–—]\s*(\d+)\s*v?)?(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
+    /^(?:ronda|vuelta|vta\.?|rnd\.?|fila|r)\s*(\d+)(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
   ];
 
   for (let idx = 0; idx < patterns.length; idx += 1) {
@@ -291,11 +378,17 @@ function pushStitchUnits(
   }
 }
 
+interface ParseExprContext {
+  prevProduced: number | null;
+  declaredCount: number | null;
+}
+
 function parseExpression(
   expr: string,
   state: ParseRoundState,
   palette: YarnColor[],
-  depth = 0
+  depth = 0,
+  context: ParseExprContext = { prevProduced: null, declaredCount: null }
 ): void {
   if (depth > MAX_NESTING_DEPTH) {
     state.unknownTokens.push('anidamiento excesivo');
@@ -306,11 +399,22 @@ function parseExpression(
   let lastWasStitch = false;
   const len = expr.length;
 
+  const readSuffixMultiplier = (offset: number): { mult: number; consumedLen: number } => {
+    const m = expr.slice(offset).match(/^\s*[×xX*]\s*(\d+)\b/);
+    if (!m) return { mult: 1, consumedLen: 0 };
+    const val = Math.min(Math.max(Number(m[1]), 0), MAX_REPEAT_COUNT);
+    if (Number(m[1]) > MAX_REPEAT_COUNT) {
+      state.unknownTokens.push(`repetición demasiado alta (×${m[1]})`);
+      return { mult: 0, consumedLen: m[0].length };
+    }
+    return { mult: val, consumedLen: m[0].length };
+  };
+
   while (i < len) {
-    // Skip whitespace and common separators
-    const sepMatch = expr.slice(i).match(/^[\s,;+·•|]+/);
+    // Skip whitespace, arrows, and common separators
+    const sepMatch = expr.slice(i).match(/^(?:[\s,;+·•|]+|→|->|=>)/);
     if (sepMatch) {
-      if (/[,;+·•|]/.test(sepMatch[0])) {
+      if (/[,;+·•|→]|->|=>/.test(sepMatch[0])) {
         lastWasStitch = false;
       }
       i += sepMatch[0].length;
@@ -319,11 +423,13 @@ function parseExpression(
 
     const rest = expr.slice(i);
 
-    // Connector word "y"
-    const yMatch = rest.match(/^y(?=\s|$|,)/i);
-    if (yMatch) {
+    // Connector and harmless filler words commonly used in WhatsApp / PDF patterns
+    const fillerMatch = rest.match(
+      /^(?:y|dentro|en\s+el\s+anillo|alrededor|en\s+total|tejer\s+igual|sin\s+aumentos?|sin\s+disminuciones?|con|de)(?=$|[\s,;+·•|)])/i
+    );
+    if (fillerMatch) {
       lastWasStitch = false;
-      i += yMatch[0].length;
+      i += fillerMatch[0].length;
       continue;
     }
 
@@ -374,7 +480,6 @@ function parseExpression(
           s.loopMode = mode;
         }
       } else if (lastWasStitch && state.lastBatchStart < state.stitches.length) {
-        // Postfix modifier like "6pb BLO, 6pb FLO" applies strictly to preceding token
         for (let k = state.lastBatchStart; k < state.stitches.length; k += 1) {
           state.stitches[k].loopMode = mode;
         }
@@ -406,7 +511,7 @@ function parseExpression(
         } else {
           const groupStart = state.stitches.length;
           for (let r = 0; r < repeat; r += 1) {
-            parseExpression(inner, state, palette, depth + 1);
+            parseExpression(inner, state, palette, depth + 1, context);
           }
           state.lastBatchStart = groupStart;
           lastWasStitch = state.stitches.length > groupStart;
@@ -415,7 +520,6 @@ function parseExpression(
         continue;
       }
 
-      // Single parenthesized group without multiplier (e.g. (BLO) or (1pb, 1aum))
       if (/^(?:color|hilo)\s*:\s*/i.test(inner)) {
         const resolved = resolveColor(inner.replace(/^(?:color|hilo)\s*:\s*/i, ''), palette);
         state.colorName = resolved.name;
@@ -423,7 +527,7 @@ function parseExpression(
         lastWasStitch = false;
       } else {
         const groupStart = state.stitches.length;
-        parseExpression(inner, state, palette, depth + 1);
+        parseExpression(inner, state, palette, depth + 1, context);
         state.lastBatchStart = groupStart;
         lastWasStitch = state.stitches.length > groupStart;
       }
@@ -431,16 +535,19 @@ function parseExpression(
       continue;
     }
 
-    // Magic ring: "am de 6pb", "am 6pb", "am de 6pma", "am de 6", "anillo mágico de 6pb"
+    // Magic ring: "MR → 6 pb dentro", "am de 6pb", "anillo mágico de 6pb", etc.
     const magicMatch = rest.match(
-      /^(?:am|anillo\s+m[aá]gico)(?:\s+de)?(?:\s+(\d+))?\s*(pma|pa|pd|pb|cad)?(?=$|[\s,;+·•|)])/i
+      /^(?:mr|am|anillo\s+m[aá]gico)(?:\s+(?:de|con))?(?:\s*(?:→|->|=>|:))?(?:\s+(\d+))?\s*(pma|mpa|hdc|pa|dc|pd|pe|pr|slst|pb|mp|sc|cad|ch|puntos?\s+bajos?)?(?:\s+(?:dentro|en\s+el\s+anillo|alrededor|en\s+total))?(?=$|[\s,;+·•|)])/i
     );
     if (magicMatch) {
       const count = magicMatch[1] ? Number(magicMatch[1]) : 6;
-      const stitchType = (magicMatch[2]?.toLowerCase() ?? 'pb') as Exclude<
-        StitchType,
-        'am' | 'aum' | 'aum3' | 'dism' | 'dism3' | 'bobble'
-      >;
+      const rawMagicType = normalizeText(magicMatch[2] ?? 'pb');
+      let stitchType: 'pma' | 'pa' | 'pd' | 'pb' | 'cad' = 'pb';
+      if (['pma', 'mpa', 'hdc'].includes(rawMagicType)) stitchType = 'pma';
+      else if (['pa', 'dc'].includes(rawMagicType)) stitchType = 'pa';
+      else if (['pd', 'pe', 'pr', 'slst'].includes(rawMagicType)) stitchType = 'pd';
+      else if (['cad', 'ch'].includes(rawMagicType)) stitchType = 'cad';
+
       const spec = STITCH_SPECS[stitchType] ?? STITCH_SPECS.pb;
       state.isMagicRing = true;
       state.producedCount += count;
@@ -460,14 +567,58 @@ function parseExpression(
       continue;
     }
 
-    // Triple increase: aum3, aumt, aum triple (+ optional body type)
+    // Natural phrase: "pb en cada punto", "un punto en cada punto", "1 pb en cada punto", "pma en cada punto"
+    const eachStitchMatch = rest.match(
+      /^(?:(?:un|1)\s+)?(pma|mpa|hdc|pa|dc|pd|pe|pr|slst|pb|mp|sc|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+bajos?|punto)\s+en\s+cada\s+(?:punto|pto\.?|espacio)(?=$|[\s,;+·•|)])/i
+    );
+    if (eachStitchMatch) {
+      const count = context.prevProduced ?? context.declaredCount ?? 6;
+      const rawAlias = normalizeText(eachStitchMatch[1]);
+      let rawType: 'pma' | 'pa' | 'pd' | 'pb' = 'pb';
+      if (/^(?:pma|mpa|hdc|punto.*medio)/.test(rawAlias)) rawType = 'pma';
+      else if (/^(?:pa|dc|punto.*alto)/.test(rawAlias)) rawType = 'pa';
+      else if (/^(?:pd|pe|pr|slst|punto.*deslizado)/.test(rawAlias)) rawType = 'pd';
+
+      const spec = STITCH_SPECS[rawType];
+      state.consumedCount += count * spec.consumes;
+      state.producedCount += count * spec.produces;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          rawType,
+          spec.bodyType,
+          spec.shaping,
+          [pIdx],
+          1,
+          spec.heightFactor,
+          spec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += eachStitchMatch[0].length;
+      continue;
+    }
+
+    const resolveBodyKey = (raw: string | undefined): 'pb' | 'pma' | 'pa' => {
+      if (!raw) return 'pb';
+      const n = normalizeText(raw);
+      if (n === 'pma' || n === 'mpa' || n === 'hdc') return 'pma';
+      if (n === 'pa' || n === 'dc') return 'pa';
+      return 'pb';
+    };
+
+    // Triple increase: aum3, aumt, aum triple (+ optional body type & suffix multiplier)
     const inc3Match = rest.match(
-      /^(\d+)?\s*(?:aum\s*3|aumt|aum\s+triple)(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+      /^(\d+)?\s*(?:aum\s*3|aumt|aum\s+triple|inc\s*3)(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (inc3Match) {
-      const count = inc3Match[1] ? Number(inc3Match[1]) : 1;
-      const bodyKey = (inc3Match[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
-      const bodySpec = STITCH_SPECS[bodyKey];
+      const lead = inc3Match[1] ? Number(inc3Match[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + inc3Match[0].length);
+      const count = lead * mult;
+      const bodySpec = STITCH_SPECS[resolveBodyKey(inc3Match[2])];
       state.consumedCount += count;
       state.producedCount += count * 3;
       state.lastBatchStart = state.stitches.length;
@@ -485,19 +636,20 @@ function parseExpression(
           bodySpec.yarnFactor
         );
       }
-      lastWasStitch = true;
-      i += inc3Match[0].length;
+      lastWasStitch = count > 0;
+      i += inc3Match[0].length + consumedLen;
       continue;
     }
 
-    // Triple decrease: dism3, dismt, dism triple (+ optional inv / body type)
+    // Triple decrease: dism3, dis3, dismt, dism triple (+ optional inv / body type & suffix mult)
     const dec3Match = rest.match(
-      /^(\d+)?\s*(?:dism\s*3|dismt|dism\s+triple)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+      /^(\d+)?\s*(?:dism\s*3|dis\s*3|dec\s*3|dismt|dism\s+triple)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (dec3Match) {
-      const count = dec3Match[1] ? Number(dec3Match[1]) : 1;
-      const bodyKey = (dec3Match[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
-      const bodySpec = STITCH_SPECS[bodyKey];
+      const lead = dec3Match[1] ? Number(dec3Match[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + dec3Match[0].length);
+      const count = lead * mult;
+      const bodySpec = STITCH_SPECS[resolveBodyKey(dec3Match[2])];
       state.consumedCount += count * 3;
       state.producedCount += count;
       state.lastBatchStart = state.stitches.length;
@@ -515,19 +667,20 @@ function parseExpression(
           bodySpec.yarnFactor
         );
       }
-      lastWasStitch = true;
-      i += dec3Match[0].length;
+      lastWasStitch = count > 0;
+      i += dec3Match[0].length + consumedLen;
       continue;
     }
 
-    // Standard increase (supports "aum", "aum pma", "aum de pma", "aum pa", "aum de pa")
+    // Standard increase (supports "aum", "inc", "aumento", "aum × 6", "aum pma", etc.)
     const incMatch = rest.match(
-      /^(\d+)?\s*aum(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+      /^(\d+)?\s*(?:aum|inc|aumentos?)(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (incMatch) {
-      const count = incMatch[1] ? Number(incMatch[1]) : 1;
-      const bodyKey = (incMatch[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
-      const bodySpec = STITCH_SPECS[bodyKey];
+      const lead = incMatch[1] ? Number(incMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + incMatch[0].length);
+      const count = lead * mult;
+      const bodySpec = STITCH_SPECS[resolveBodyKey(incMatch[2])];
       state.consumedCount += count;
       state.producedCount += count * 2;
       state.lastBatchStart = state.stitches.length;
@@ -545,19 +698,20 @@ function parseExpression(
           bodySpec.yarnFactor
         );
       }
-      lastWasStitch = true;
-      i += incMatch[0].length;
+      lastWasStitch = count > 0;
+      i += incMatch[0].length + consumedLen;
       continue;
     }
 
-    // Standard or invisible decrease (supports "dism", "dism inv", "dism invisible", "dism pma", "dism pa")
+    // Standard or invisible decrease ("dis", "dism", "dec", "disminución", "dis × 6", "dism inv")
     const decMatch = rest.match(
-      /^(\d+)?\s*dism(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+      /^(\d+)?\s*(?:dism|disminuci[oó]n(?:es)?|dis|dec)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (decMatch) {
-      const count = decMatch[1] ? Number(decMatch[1]) : 1;
-      const bodyKey = (decMatch[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
-      const bodySpec = STITCH_SPECS[bodyKey];
+      const lead = decMatch[1] ? Number(decMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + decMatch[0].length);
+      const count = lead * mult;
+      const bodySpec = STITCH_SPECS[resolveBodyKey(decMatch[2])];
       state.consumedCount += count * 2;
       state.producedCount += count;
       state.lastBatchStart = state.stitches.length;
@@ -575,17 +729,19 @@ function parseExpression(
           bodySpec.yarnFactor
         );
       }
-      lastWasStitch = true;
-      i += decMatch[0].length;
+      lastWasStitch = count > 0;
+      i += decMatch[0].length + consumedLen;
       continue;
     }
 
     // Textured cluster stitches: bobble, puff, piña, pina, popcorn, garbanzo
     const bobbleMatch = rest.match(
-      /^(\d+)?\s*(?:bobble|puff|pi[nñ]a|popcorn|garbanzo)(?=$|[\s,;+·•|)])/i
+      /^(\d+)?\s*(?:bobble|puff|pi[nñ]a|popcorn|garbanzo)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (bobbleMatch) {
-      const count = bobbleMatch[1] ? Number(bobbleMatch[1]) : 1;
+      const lead = bobbleMatch[1] ? Number(bobbleMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + bobbleMatch[0].length);
+      const count = lead * mult;
       const spec = STITCH_SPECS.bobble;
       state.consumedCount += count;
       state.producedCount += count;
@@ -604,16 +760,26 @@ function parseExpression(
           spec.yarnFactor
         );
       }
-      lastWasStitch = true;
-      i += bobbleMatch[0].length;
+      lastWasStitch = count > 0;
+      i += bobbleMatch[0].length + consumedLen;
       continue;
     }
 
-    // Standard single-base stitch tokens (longest names first)
-    const stitchMatch = rest.match(/^(\d+)?\s*(pma|pb|pa|pd|cad)(?=$|[\s,;+·•|)])/i);
+    // Standard single-base stitch tokens (Spanish + common English aliases, longest first)
+    const stitchMatch = rest.match(
+      /^(\d+)?\s*(puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|cadenas?|pma|mpa|hdc|slst|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
+    );
     if (stitchMatch) {
-      const count = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
-      const rawType = stitchMatch[2].toLowerCase() as 'pma' | 'pb' | 'pa' | 'pd' | 'cad';
+      const lead = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + stitchMatch[0].length);
+      const count = lead * mult;
+      const alias = normalizeText(stitchMatch[2]);
+      let rawType: 'pma' | 'pb' | 'pa' | 'pd' | 'cad' = 'pb';
+      if (/^(?:pma|mpa|hdc|punto.*medio)/.test(alias)) rawType = 'pma';
+      else if (/^(?:pa|dc|punto.*alto)/.test(alias)) rawType = 'pa';
+      else if (/^(?:pd|pe|pr|slst|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
+      else if (/^(?:cad|ch|cadena)/.test(alias)) rawType = 'cad';
+
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += count * spec.consumes;
       state.producedCount += count * spec.produces;
@@ -646,8 +812,8 @@ function parseExpression(
           );
         }
       }
-      lastWasStitch = true;
-      i += stitchMatch[0].length;
+      lastWasStitch = count > 0;
+      i += stitchMatch[0].length + consumedLen;
       continue;
     }
 
@@ -707,8 +873,15 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
   let currentPiece: ParsedPiece | null = null;
   let activeColor = { ...defaultColor };
   let prevProduced: number | null = null;
+  let lastRoundNumber = 0;
 
-  const ensurePiece = (name: string, displayName: string, quantity: number, lineNumber: number) => {
+  const ensurePiece = (
+    name: string,
+    displayName: string,
+    quantity: number,
+    lineNumber: number,
+    emojiColorHint: string | null = null
+  ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
     pieceIdCounts.set(baseId, seen + 1);
@@ -718,6 +891,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       name,
       displayName,
       quantity,
+      ribsCount: 0,
       headerLine: lineNumber,
       rounds: [],
       totalStitchesPerUnit: 0,
@@ -727,14 +901,171 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     pieces.push(piece);
     currentPiece = piece;
     prevProduced = null;
-    activeColor = { ...defaultColor };
+    lastRoundNumber = 0;
+    activeColor = emojiColorHint ? resolveColor(emojiColorHint, palette) : { ...defaultColor };
     return piece;
+  };
+
+  const commitParsedRound = (
+    lineNumber: number,
+    rawDisplay: string,
+    startRound: number,
+    endRound: number,
+    exprBodyInput: string
+  ) => {
+    if (!currentPiece) {
+      ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+    }
+    const targetPiece = currentPiece!;
+
+    const expansionCount = endRound - startRound + 1;
+    if (expansionCount > MAX_RANGE_EXPANSION) {
+      lineStatuses.push({
+        lineNumber,
+        kind: 'round',
+        status: 'error',
+        messages: [`El rango (${startRound}v-${endRound}v) supera el máximo de ${MAX_RANGE_EXPANSION} vueltas.`],
+        roundIds: [],
+      });
+      targetPiece.hasErrors = true;
+      return;
+    }
+
+    let exprBody = exprBodyInput;
+    let declaredCount: number | null = null;
+    const declaredMatch = exprBody.match(/\(\s*(\d+)\s*(?:pts?|puntos?)?\s*\)\s*$/i);
+    if (declaredMatch) {
+      declaredCount = Number(declaredMatch[1]);
+      exprBody = exprBody.slice(0, declaredMatch.index).trim();
+    }
+
+    const state: ParseRoundState = {
+      colorName: activeColor.name,
+      colorHex: activeColor.hex,
+      loopMode: 'BOTH',
+      isMagicRing: false,
+      consumedCount: 0,
+      producedCount: 0,
+      baseCursor: 0,
+      lastBatchStart: 0,
+      stitches: [],
+      unknownTokens: [],
+      hadTrailingLoopOverride: false,
+    };
+
+    parseExpression(exprBody, state, palette, 0, { prevProduced, declaredCount });
+
+    // Persist active color if an inline color directive appeared
+    activeColor = { name: state.colorName, hex: state.colorHex };
+
+    const startsOnlyWithChain =
+      !state.isMagicRing &&
+      state.consumedCount === 0 &&
+      state.stitches.length > 0 &&
+      state.stitches.every((s) => s.type === 'cad');
+
+    const avgHeight =
+      state.stitches.length > 0
+        ? state.stitches.reduce((acc, s) => acc + s.heightFactor, 0) / state.stitches.length
+        : 1.0;
+
+    const yarnWeighted = state.stitches.reduce((acc, s) => acc + s.yarnFactor, 0);
+    const dominant = getDominantColor(state.stitches, activeColor.name, activeColor.hex);
+
+    const lineRoundIds: string[] = [];
+    const lineMessages: string[] = [];
+    let lineHasError = false;
+
+    for (let rNum = startRound; rNum <= endRound; rNum += 1) {
+      const messages: string[] = [];
+      const expectedBase = prevProduced;
+
+      if (state.unknownTokens.length > 0) {
+        messages.push(`Token no reconocido: ${state.unknownTokens.join(', ')}`);
+      }
+
+      if (state.producedCount === 0) {
+        messages.push('La vuelta no produce ningún punto.');
+      }
+
+      if (declaredCount !== null && declaredCount !== state.producedCount) {
+        messages.push(
+          `Escrito (${declaredCount}), pero la vuelta produce ${state.producedCount} pts`
+        );
+      }
+
+      if (
+        expectedBase !== null &&
+        !state.isMagicRing &&
+        !startsOnlyWithChain &&
+        state.consumedCount !== expectedBase
+      ) {
+        messages.push(
+          `Consume ${state.consumedCount} pts base, pero la vuelta anterior dejó ${expectedBase} pts`
+        );
+      }
+
+      const status: 'valid' | 'error' = messages.length > 0 ? 'error' : 'valid';
+      if (status === 'error') {
+        lineHasError = true;
+        for (const msg of messages) {
+          if (!lineMessages.includes(msg)) {
+            lineMessages.push(msg);
+          }
+        }
+      }
+
+      const roundId = `${targetPiece.id}-r${rNum}-l${lineNumber}`;
+      const parsedRound: ParsedRound = {
+        id: roundId,
+        pieceId: targetPiece.id,
+        roundNumber: rNum,
+        label: `${rNum}v`,
+        sourceLine: lineNumber,
+        rawText: rawDisplay,
+        isMagicRing: state.isMagicRing,
+        loopMode: state.loopMode,
+        expectedBase,
+        consumedCount: state.consumedCount,
+        producedCount: state.producedCount,
+        declaredCount,
+        heightFactor: avgHeight,
+        yarnWeightedStitches: yarnWeighted,
+        colorName: dominant.name,
+        colorHex: dominant.hex,
+        stitches: state.stitches.map((s) => ({ ...s, parentIndices: [...s.parentIndices] })),
+        status,
+        messages,
+      };
+
+      targetPiece.rounds.push(parsedRound);
+      targetPiece.totalStitchesPerUnit += parsedRound.producedCount;
+      lineRoundIds.push(roundId);
+      lastRoundNumber = Math.max(lastRoundNumber, rNum);
+
+      if (state.producedCount > 0) {
+        prevProduced = state.producedCount;
+      }
+    }
+
+    if (lineHasError) {
+      targetPiece.hasErrors = true;
+    }
+
+    lineStatuses.push({
+      lineNumber,
+      kind: 'round',
+      status: lineHasError ? 'error' : 'valid',
+      summary: `${state.producedCount} pts`,
+      messages: lineMessages,
+      roundIds: lineRoundIds,
+    });
   };
 
   for (let idx = 0; idx < rawLines.length; idx += 1) {
     const lineNumber = idx + 1;
     const rawLine = rawLines[idx];
-    const trimmed = rawLine.trim();
+    const { text: trimmed, emojiColorHint } = stripLeadingDecorations(rawLine);
 
     if (!trimmed) {
       lineStatuses.push({
@@ -773,36 +1104,33 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
-    const roundHeader = matchRoundHeader(trimmed);
-    if (roundHeader) {
+    const ribsVal = matchRibsDirective(trimmed);
+    if (ribsVal !== null) {
       if (!currentPiece) {
         ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
       }
-      const targetPiece = currentPiece!;
+      currentPiece!.ribsCount = ribsVal;
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: ribsVal > 0 ? `${ribsVal} gajos` : 'Sin gajos',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
 
-      const expansionCount = roundHeader.end - roundHeader.start + 1;
-      if (expansionCount > MAX_RANGE_EXPANSION) {
-        lineStatuses.push({
-          lineNumber,
-          kind: 'round',
-          status: 'error',
-          messages: [`El rango (${roundHeader.label}) supera el máximo de ${MAX_RANGE_EXPANSION} vueltas.`],
-          roundIds: [],
-        });
-        targetPiece.hasErrors = true;
-        continue;
-      }
+    const roundHeader = matchRoundHeader(trimmed);
+    if (roundHeader) {
+      commitParsedRound(lineNumber, trimmed, roundHeader.start, roundHeader.end, roundHeader.body);
+      continue;
+    }
 
-      // Extract trailing declared count: "(46)" or "(46 pts)"
-      let exprBody = roundHeader.body;
-      let declaredCount: number | null = null;
-      const declaredMatch = exprBody.match(/\(\s*(\d+)\s*(?:pts?|puntos?)?\s*\)\s*$/i);
-      if (declaredMatch) {
-        declaredCount = Number(declaredMatch[1]);
-        exprBody = exprBody.slice(0, declaredMatch.index).trim();
-      }
-
-      const state: ParseRoundState = {
+    // Closing / prose round without explicit number (e.g. "Cierra con dis × 6 y remata")
+    const proseCandidate = extractClosingProseExpr(trimmed);
+    if (proseCandidate) {
+      const probeState: ParseRoundState = {
         colorName: activeColor.name,
         colorHex: activeColor.hex,
         loopMode: 'BOTH',
@@ -815,119 +1143,45 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         unknownTokens: [],
         hadTrailingLoopOverride: false,
       };
-
-      parseExpression(exprBody, state, palette);
-
-      // Persist active color if an inline color directive appeared
-      activeColor = { name: state.colorName, hex: state.colorHex };
-
-      const startsOnlyWithChain =
-        !state.isMagicRing &&
-        state.consumedCount === 0 &&
-        state.stitches.length > 0 &&
-        state.stitches.every((s) => s.type === 'cad');
-
-      const avgHeight =
-        state.stitches.length > 0
-          ? state.stitches.reduce((acc, s) => acc + s.heightFactor, 0) / state.stitches.length
-          : 1.0;
-
-      const yarnWeighted = state.stitches.reduce((acc, s) => acc + s.yarnFactor, 0);
-      const dominant = getDominantColor(state.stitches, activeColor.name, activeColor.hex);
-
-      const lineRoundIds: string[] = [];
-      const lineMessages: string[] = [];
-      let lineHasError = false;
-
-      for (let rNum = roundHeader.start; rNum <= roundHeader.end; rNum += 1) {
-        const messages: string[] = [];
-        const expectedBase = prevProduced;
-
-        if (state.unknownTokens.length > 0) {
-          messages.push(`Token no reconocido: ${state.unknownTokens.join(', ')}`);
-        }
-
-        if (state.producedCount === 0) {
-          messages.push('La vuelta no produce ningún punto.');
-        }
-
-        if (declaredCount !== null && declaredCount !== state.producedCount) {
-          messages.push(
-            `Escrito (${declaredCount}), pero la vuelta produce ${state.producedCount} pts`
-          );
-        }
-
-        if (
-          expectedBase !== null &&
-          !state.isMagicRing &&
-          !startsOnlyWithChain &&
-          state.consumedCount !== expectedBase
-        ) {
-          messages.push(
-            `Consume ${state.consumedCount} pts base, pero la vuelta anterior dejó ${expectedBase} pts`
-          );
-        }
-
-        const status: 'valid' | 'error' = messages.length > 0 ? 'error' : 'valid';
-        if (status === 'error') {
-          lineHasError = true;
-          for (const msg of messages) {
-            if (!lineMessages.includes(msg)) {
-              lineMessages.push(msg);
-            }
-          }
-        }
-
-        const roundId = `${targetPiece.id}-r${rNum}-l${lineNumber}`;
-        const parsedRound: ParsedRound = {
-          id: roundId,
-          pieceId: targetPiece.id,
-          roundNumber: rNum,
-          label: `${rNum}v`,
-          sourceLine: lineNumber,
-          rawText: trimmed,
-          isMagicRing: state.isMagicRing,
-          loopMode: state.loopMode,
-          expectedBase,
-          consumedCount: state.consumedCount,
-          producedCount: state.producedCount,
-          declaredCount,
-          heightFactor: avgHeight,
-          yarnWeightedStitches: yarnWeighted,
-          colorName: dominant.name,
-          colorHex: dominant.hex,
-          stitches: state.stitches.map((s) => ({ ...s, parentIndices: [...s.parentIndices] })),
-          status,
-          messages,
-        };
-
-        targetPiece.rounds.push(parsedRound);
-        targetPiece.totalStitchesPerUnit += parsedRound.producedCount;
-        lineRoundIds.push(roundId);
-
-        if (state.producedCount > 0) {
-          prevProduced = state.producedCount;
-        }
+      let probeDeclared: number | null = null;
+      let cleanProbe = proseCandidate;
+      const decl = cleanProbe.match(/\(\s*(\d+)\s*(?:pts?|puntos?)?\s*\)\s*$/i);
+      if (decl) {
+        probeDeclared = Number(decl[1]);
+        cleanProbe = cleanProbe.slice(0, decl.index).trim();
       }
-
-      if (lineHasError) {
-        targetPiece.hasErrors = true;
+      parseExpression(cleanProbe, probeState, palette, 0, {
+        prevProduced,
+        declaredCount: probeDeclared,
+      });
+      if (probeState.unknownTokens.length === 0 && probeState.producedCount > 0) {
+        const nextRound = lastRoundNumber + 1;
+        commitParsedRound(lineNumber, trimmed, nextRound, nextRound, proseCandidate);
+        continue;
       }
+    }
 
+    // Instructive craft notes (e.g. "Rellena con fibra antes de cerrar") are neutral comments
+    if (matchInstructiveNote(trimmed)) {
       lineStatuses.push({
         lineNumber,
-        kind: 'round',
-        status: lineHasError ? 'error' : 'valid',
-        summary: `${state.producedCount} pts`,
-        messages: lineMessages,
-        roundIds: lineRoundIds,
+        kind: 'comment',
+        status: 'neutral',
+        messages: [],
+        roundIds: [],
       });
       continue;
     }
 
     const pieceHeader = matchPieceHeader(trimmed);
     if (pieceHeader) {
-      ensurePiece(pieceHeader.name, pieceHeader.displayName, pieceHeader.quantity, lineNumber);
+      ensurePiece(
+        pieceHeader.name,
+        pieceHeader.displayName,
+        pieceHeader.quantity,
+        lineNumber,
+        emojiColorHint
+      );
       lineStatuses.push({
         lineNumber,
         kind: 'header',

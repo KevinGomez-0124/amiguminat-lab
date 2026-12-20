@@ -10,7 +10,7 @@ interface HeaderBarProps {
   onResetGiraffe: () => void;
 }
 
-const PRESET_LIST: PatternPresetId[] = ['jirafa', 'bolita', 'curva'];
+const PRESET_LIST: PatternPresetId[] = ['jirafa', 'calabaza', 'bolita', 'curva'];
 
 export function HeaderBar({
   pattern,
@@ -149,25 +149,28 @@ export function HeaderBar({
             <div className="space-y-4 text-sm text-charcoal/90">
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Secciones y multiplicadores
+                  Secciones, roles y gajos
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
-{`CABEZA
-CUERPO
-PATAS (×2)      # También acepta x2 o BRAZOS x2
-OREJAS (×2)`}
+{`🟠 CUERPO DE LA CALABAZA
+Gajos: 6           # Esculpe 6 u 8 gajos (calabazas)
+TALLO              # Se ubica arriba del cuerpo/calabaza
+HOJA               # Se apoya junto al tallo
+PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                 </pre>
               </section>
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Vueltas, rangos y forma asimétrica
+                  Vueltas en formato corto o lenguaje natural
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
 {`1v: am de 6pb (6)
-6v-8v: 22pb
-9v: 6pb, 6aum, 6pb (24)      # Barriga/mejilla a un lado
-10v: 6pb, 4pma, 4pa, 4pma, 6pb (24)`}
+1️⃣ Ronda 1: MR → 6 pb dentro (6)
+2️⃣ Ronda 2: aum × 6 (12)
+5️⃣ Rondas 5–9: pb en cada punto (24)
+8️⃣ Rellena con fibra antes de cerrar
+9️⃣ Cierra con dis × 6 y remata`}
                 </pre>
               </section>
 
@@ -177,19 +180,19 @@ OREJAS (×2)`}
                 </h3>
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">am</strong> — Anillo mágico
+                    <strong className="font-mono">am / MR</strong> — Anillo mágico
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pb</strong> — Punto bajo (X / V)
+                    <strong className="font-mono">pb / sc</strong> — Punto bajo (X / V)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">aum / aum pma</strong> — Aumento (1→2)
+                    <strong className="font-mono">aum / inc</strong> — Aumento (1→2)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">aum3</strong> — Aumento triple (1→3)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">dism / dism inv</strong> — Disminución (2→1)
+                    <strong className="font-mono">dism / dis / dec</strong> — Disminución (2→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">dism3</strong> — Disminución triple (3→1)

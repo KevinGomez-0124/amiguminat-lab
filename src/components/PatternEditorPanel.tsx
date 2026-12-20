@@ -1,15 +1,18 @@
 import { type FormEvent, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Blocks,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Code2,
   Palette,
   Plus,
   ScrollText,
   X,
 } from 'lucide-react';
 import type { ParsedPattern, YarnColor } from '../types/amigurumi';
+import { VisualPatternBuilder } from './VisualPatternBuilder';
 
 interface PatternEditorPanelProps {
   patternText: string;
@@ -32,6 +35,7 @@ export function PatternEditorPanel({
 }: PatternEditorPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
+  const [editorMode, setEditorMode] = useState<'code' | 'visual'>('code');
   const [newColorName, setNewColorName] = useState('');
   const [newColorHex, setNewColorHex] = useState('#42B3A6');
   const [showAddColor, setShowAddColor] = useState(false);
@@ -46,6 +50,11 @@ export function PatternEditorPanel({
   };
 
   const focusLine = (lineNumber: number) => {
+    if (editorMode !== 'code') {
+      setEditorMode('code');
+      window.requestAnimationFrame(() => focusLine(lineNumber));
+      return;
+    }
     const el = textareaRef.current;
     if (!el) return;
     const allLines = patternText.split(/\r?\n/);
@@ -78,16 +87,53 @@ export function PatternEditorPanel({
       className="flex min-h-[540px] flex-col overflow-hidden border-b border-pastel bg-cream lg:min-h-0 lg:border-r lg:border-b-0"
     >
       {/* Panel header */}
-      <div className="flex items-center justify-between border-b border-pastel bg-pastel-soft/70 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-pastel bg-pastel-soft/70 px-3 py-2">
         <div className="flex items-center gap-2">
           <ScrollText className="h-4 w-4 text-coral-dark" />
           <h2 className="font-display text-sm font-bold text-charcoal">
-            Editor de Patrón (Español)
+            Editor de Patrón
           </h2>
+          <span className="hidden text-[11px] font-bold text-charcoal/50 xl:inline">
+            {parsed.pieces.length} pzs · {parsed.totalRoundsUnique} v
+          </span>
         </div>
-        <span className="text-[11px] font-bold text-charcoal/55">
-          {parsed.pieces.length} piezas · {parsed.totalRoundsUnique} v
-        </span>
+
+        <div
+          role="tablist"
+          aria-label="Modo de edición del patrón"
+          className="inline-flex items-center rounded-xl border border-pastel bg-cream p-0.5 shadow-xs"
+        >
+          <button
+            id="editor-mode-visual"
+            type="button"
+            role="tab"
+            aria-selected={editorMode === 'visual'}
+            onClick={() => setEditorMode('visual')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+              editorMode === 'visual'
+                ? 'bg-coral text-white shadow-xs'
+                : 'text-charcoal/65 hover:bg-pastel-soft hover:text-charcoal'
+            }`}
+          >
+            <Blocks className="h-3 w-3" />
+            Visual
+          </button>
+          <button
+            id="editor-mode-code"
+            type="button"
+            role="tab"
+            aria-selected={editorMode === 'code'}
+            onClick={() => setEditorMode('code')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+              editorMode === 'code'
+                ? 'bg-coral text-white shadow-xs'
+                : 'text-charcoal/65 hover:bg-pastel-soft hover:text-charcoal'
+            }`}
+          >
+            <Code2 className="h-3 w-3" />
+            Código
+          </button>
+        </div>
       </div>
 
       {/* Editable yarn palette */}
@@ -171,55 +217,65 @@ export function PatternEditorPanel({
         )}
       </div>
 
-      {/* Synchronized gutter + textarea */}
-      <div className="relative flex min-h-[240px] flex-1 overflow-hidden border-b border-pastel bg-[#FFFBF9]">
-        <div
-          ref={gutterRef}
-          aria-hidden="true"
-          className="w-12 shrink-0 select-none overflow-hidden border-r border-pastel/80 bg-pastel-soft/55 py-2.5 font-mono text-[11px] text-charcoal/45"
-        >
-          {lines.map((_, idx) => {
-            const lineNum = idx + 1;
-            const info = parsed.lines[idx];
-            const isValid = info?.status === 'valid';
-            const isError = info?.status === 'error';
-            return (
-              <div
-                key={lineNum}
-                className={`pattern-code-line flex items-center justify-end gap-1 pr-1.5 ${
-                  isError
-                    ? 'bg-red-100/80 font-bold text-red-700'
-                    : isValid
-                      ? 'text-emerald-700'
-                      : ''
-                }`}
-              >
-                <span>{lineNum}</span>
-                {isValid && (
-                  <span className="inline-block text-[10px] font-bold text-emerald-600">✓</span>
-                )}
-                {isError && (
-                  <span className="inline-block text-[10px] font-bold text-red-600">!</span>
-                )}
-                {!isValid && !isError && <span className="inline-block w-2" />}
-              </div>
-            );
-          })}
+      {/* Editor body: Visual builder or synchronized code editor */}
+      {editorMode === 'visual' ? (
+        <div className="flex min-h-[260px] flex-1 overflow-hidden border-b border-pastel">
+          <VisualPatternBuilder
+            patternText={patternText}
+            palette={palette}
+            onPatternTextChange={onPatternTextChange}
+          />
         </div>
+      ) : (
+        <div className="relative flex min-h-[240px] flex-1 overflow-hidden border-b border-pastel bg-[#FFFBF9]">
+          <div
+            ref={gutterRef}
+            aria-hidden="true"
+            className="w-12 shrink-0 select-none overflow-hidden border-r border-pastel/80 bg-pastel-soft/55 py-2.5 font-mono text-[11px] text-charcoal/45"
+          >
+            {lines.map((_, idx) => {
+              const lineNum = idx + 1;
+              const info = parsed.lines[idx];
+              const isValid = info?.status === 'valid';
+              const isError = info?.status === 'error';
+              return (
+                <div
+                  key={lineNum}
+                  className={`pattern-code-line flex items-center justify-end gap-1 pr-1.5 ${
+                    isError
+                      ? 'bg-red-100/80 font-bold text-red-700'
+                      : isValid
+                        ? 'text-emerald-700'
+                        : ''
+                  }`}
+                >
+                  <span>{lineNum}</span>
+                  {isValid && (
+                    <span className="inline-block text-[10px] font-bold text-emerald-600">✓</span>
+                  )}
+                  {isError && (
+                    <span className="inline-block text-[10px] font-bold text-red-600">!</span>
+                  )}
+                  {!isValid && !isError && <span className="inline-block w-2" />}
+                </div>
+              );
+            })}
+          </div>
 
-        <textarea
-          ref={textareaRef}
-          id="pattern-editor"
-          value={patternText}
-          onChange={(e) => onPatternTextChange(e.target.value)}
-          onScroll={handleScroll}
-          spellCheck={false}
-          wrap="off"
-          aria-label="Código del patrón de crochet en español"
-          className="pattern-textarea soft-scroll h-full w-full resize-none overflow-auto bg-transparent px-3 py-2.5 font-mono text-[12px] text-charcoal outline-none placeholder:text-charcoal/35"
-          placeholder="Escribe tu patrón aquí... Ej: CABEZA&#10;1v: am de 6pb (6)"
-        />
-      </div>
+          <textarea
+            ref={textareaRef}
+            id="pattern-editor"
+            value={patternText}
+            onChange={(e) => onPatternTextChange(e.target.value)}
+            onScroll={handleScroll}
+            spellCheck={false}
+            wrap="off"
+            aria-label="Código del patrón de crochet en español"
+            className="pattern-textarea soft-scroll h-full w-full resize-none overflow-auto bg-transparent px-3 py-2.5 font-mono text-[12px] text-charcoal outline-none placeholder:text-charcoal/35"
+            placeholder="Escribe tu patrón aquí... Ej: CUERPO DE LA CALABAZA&#10;1️⃣ Ronda 1: MR → 6 pb dentro (6)"
+          />
+        </div>
+      )}
 
       {/* Round-by-round validator */}
       <div className="flex flex-col bg-cream">

@@ -142,4 +142,47 @@ describe('solveCrochetPiece (motor topológico XPBD)', () => {
     // BLO pulls the corner tighter / steeper upward rather than ballooning outward
     expect(bloR4).toBeLessThan(bothR4);
   });
+
+  it('esculpe gajos radiales y achata los polos cuando la pieza define Gajos: 6', () => {
+    const pumpkinPattern = `CUERPO DE LA CALABAZA
+Color: naranja
+Gajos: 6
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-9v: 24pb (24)
+10v: (2pb, 1dism)×6 (18)
+11v: (1pb, 1dism)×6 (12)
+12v: 6dism (6)`;
+
+    const smoothPattern = pumpkinPattern.replace('Gajos: 6\n', '');
+
+    const ribbedParsed = parseCrochetPattern(pumpkinPattern, DEFAULT_YARN_PALETTE);
+    const smoothParsed = parseCrochetPattern(smoothPattern, DEFAULT_YARN_PALETTE);
+
+    const ribbed = solveCrochetPiece(ribbedParsed.pieces[0], ribbedParsed.pieces[0].rounds, 'X');
+    const smooth = solveCrochetPiece(smoothParsed.pieces[0], smoothParsed.pieces[0].rounds, 'X');
+
+    for (let i = 0; i < ribbed.positions.length; i += 1) {
+      expect(Number.isFinite(ribbed.positions[i])).toBe(true);
+    }
+
+    // Measure equatorial ring radial spread (ring index 6 -> middle of 5v-9v)
+    const eqRing = ribbed.rings[6];
+    let minR = Infinity;
+    let maxR = -Infinity;
+    for (let j = 0; j < eqRing.count; j += 1) {
+      const idx = eqRing.nodeStart + j;
+      const r = Math.hypot(
+        ribbed.positions[idx * 3] - ribbed.centroidX,
+        ribbed.positions[idx * 3 + 2] - ribbed.centroidZ
+      );
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+    }
+
+    expect(maxR - minR).toBeGreaterThan(0.14);
+    expect(ribbed.height).toBeLessThan(smooth.height);
+  });
 });

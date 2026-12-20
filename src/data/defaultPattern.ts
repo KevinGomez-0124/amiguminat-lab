@@ -1,6 +1,6 @@
 import type { YarnColor } from '../types/amigurumi';
 
-export type PatternPresetId = 'jirafa' | 'bolita' | 'curva';
+export type PatternPresetId = 'jirafa' | 'bolita' | 'curva' | 'calabaza';
 
 export interface PatternPreset {
   id: PatternPresetId;
@@ -14,6 +14,8 @@ export const DEFAULT_YARN_PALETTE: YarnColor[] = [
   { id: 'cafe', name: 'Café', hex: '#7B4B2A' },
   { id: 'blanco', name: 'Blanco', hex: '#F9F4EC' },
   { id: 'rosa-coral', name: 'Rosa Coral', hex: '#F68C84' },
+  { id: 'naranja', name: 'Naranja', hex: '#F2934A' },
+  { id: 'verde', name: 'Verde', hex: '#5E9E63' },
   { id: 'negro', name: 'Negro', hex: '#2B2B2B' },
 ];
 
@@ -134,6 +136,26 @@ Cambio de color (amarillo)
 11v: (1pb, 1dism)×6 (12)
 12v: 6dism (6)`;
 
+export const PUMPKIN_KEYCHAIN_PATTERN = `# Llavero Calabaza Amigurumi — con gajos esculpidos y tallo
+
+CUERPO DE LA CALABAZA
+Color: naranja
+Gajos: 6
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-9v: 24pb (24)
+10v: (2pb, 1dism)×6 (18)
+11v: (1pb, 1dism)×6 (12)
+# Rellena con fibra antes de cerrar y pasa la hebra por el centro para los 6 gajos
+12v: 6dism (6)
+
+TALLO
+Color: verde
+1v: am de 5pb (5)
+2v-4v: 5pb (5)`;
+
 export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
   jirafa: {
     id: 'jirafa',
@@ -152,5 +174,11 @@ export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
     label: 'Curva y técnicas',
     description: 'Base BLO, barriga asimétrica, bobble, pma/pa y dism inv',
     pattern: CURVE_TECHNIQUES_PATTERN,
+  },
+  calabaza: {
+    id: 'calabaza',
+    label: 'Calabaza llavero',
+    description: 'Calabaza naranja con 6 gajos esculpidos y tallo verde',
+    pattern: PUMPKIN_KEYCHAIN_PATTERN,
   },
 };

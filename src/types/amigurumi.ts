@@ -66,6 +66,7 @@ export interface ParsedPiece {
   name: string;
   displayName: string;
   quantity: number;
+  ribsCount: number;
   headerLine: number;
   rounds: ParsedRound[];
   totalStitchesPerUnit: number;
