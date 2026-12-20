@@ -1,0 +1,122 @@
+export type StitchType = 'am' | 'pb' | 'aum' | 'dism' | 'pma' | 'pa' | 'pd' | 'cad';
+
+export type LoopMode = 'BOTH' | 'BLO' | 'FLO';
+
+export interface YarnColor {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+export interface StitchUnit {
+  type: StitchType;
+  colorName: string;
+  colorHex: string;
+  heightFactor: number;
+  yarnFactor: number;
+  loopMode: LoopMode;
+}
+
+export interface ParsedRound {
+  id: string;
+  pieceId: string;
+  roundNumber: number;
+  label: string;
+  sourceLine: number;
+  rawText: string;
+  isMagicRing: boolean;
+  loopMode: LoopMode;
+  expectedBase: number | null;
+  consumedCount: number;
+  producedCount: number;
+  declaredCount: number | null;
+  heightFactor: number;
+  yarnWeightedStitches: number;
+  colorName: string;
+  colorHex: string;
+  stitches: StitchUnit[];
+  status: 'valid' | 'error';
+  messages: string[];
+}
+
+export interface ParsedPiece {
+  id: string;
+  name: string;
+  displayName: string;
+  quantity: number;
+  headerLine: number;
+  rounds: ParsedRound[];
+  totalStitchesPerUnit: number;
+  totalStitchesAllUnits: number;
+  hasErrors: boolean;
+}
+
+export interface LineStatus {
+  lineNumber: number;
+  kind: 'empty' | 'comment' | 'header' | 'color' | 'round' | 'unknown';
+  status: 'neutral' | 'valid' | 'error';
+  summary?: string;
+  messages: string[];
+  roundIds: string[];
+}
+
+export interface ParsedPattern {
+  pieces: ParsedPiece[];
+  lines: LineStatus[];
+  totalRoundsUnique: number;
+  totalStitches: number;
+  totalPhysicalPieces: number;
+  validRoundsCount: number;
+  errorRoundsCount: number;
+  hasErrors: boolean;
+}
+
+export type HookPresetId = '2.5mm' | '3.0mm' | '4.0mm';
+
+export type PatternLevel = 1 | 2 | 3;
+
+export interface CostConfig {
+  hookPreset: HookPresetId;
+  skeinPriceCOP: number;
+  hourlyRateCOP: number;
+  stitchesPerHour: number;
+  assemblyMinutesPerPiece: number;
+  patternLevel: PatternLevel;
+  packagingCOP: number;
+  extrasCOP: number;
+  marginPercent: number;
+  wastePercent: number;
+}
+
+export interface ColorConsumption {
+  colorName: string;
+  colorHex: string;
+  stitches: number;
+  weightedStitches: number;
+  baseGrams: number;
+  gramsWithWaste: number;
+  skeinsExact: number;
+  skeinsToBuy: number;
+  proportionalYarnCost: number;
+}
+
+export interface CostBreakdown {
+  colors: ColorConsumption[];
+  totalStitches: number;
+  totalBaseGrams: number;
+  totalGramsWithWaste: number;
+  totalSkeinsToBuy: number;
+  crochetHours: number;
+  assemblyHours: number;
+  totalHours: number;
+  yarnCost: number;
+  laborCost: number;
+  materialsAndPackaging: number;
+  rawFloor: number;
+  floorPrice: number;
+  suggestedPrice: number;
+  urgentPrice: number;
+  netProfitPerHour: number;
+  pureMarginCOP: number;
+  levelFactor: number;
+}
