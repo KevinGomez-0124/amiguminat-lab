@@ -303,7 +303,6 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
   geometry.setIndex(idxArr);
-  geometry.computeVertexNormals();
   return geometry;
 }
 
