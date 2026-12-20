@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, Pause, Play, RotateCcw, Box } from 'lucide-react';
-import type { ParsedPattern } from '../types/amigurumi';
+import { Box, Eye, EyeOff, Grid2X2, Pause, Play, RotateCcw } from 'lucide-react';
+import type {
+  HookPresetId,
+  ParsedPattern,
+  RenderMode,
+  StitchStyle,
+} from '../types/amigurumi';
 import { CrochetScene3D } from '../viewer/CrochetScene3D';
 
 interface Viewer3DPanelProps {
@@ -12,6 +17,11 @@ interface Viewer3DPanelProps {
   totalVisibleRounds: number;
   showEyes: boolean;
   onToggleEyes: () => void;
+  stitchStyle: StitchStyle;
+  onStitchStyleChange: (style: StitchStyle) => void;
+  renderMode: RenderMode;
+  onRenderModeChange: (mode: RenderMode) => void;
+  hookPreset: HookPresetId;
 }
 
 export function Viewer3DPanel({
@@ -23,6 +33,11 @@ export function Viewer3DPanel({
   totalVisibleRounds,
   showEyes,
   onToggleEyes,
+  stitchStyle,
+  onStitchStyleChange,
+  renderMode,
+  onRenderModeChange,
+  hookPreset,
 }: Viewer3DPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CrochetScene3D | null>(null);
@@ -67,8 +82,11 @@ export function Viewer3DPanel({
       selectedPieceId,
       maxRoundsToShow,
       showEyes,
+      stitchStyle,
+      renderMode,
+      hookPreset,
     });
-  }, [pattern, selectedPieceId, maxRoundsToShow, showEyes]);
+  }, [pattern, selectedPieceId, maxRoundsToShow, showEyes, stitchStyle, renderMode, hookPreset]);
 
   // Playback timer to watch the amigurumi grow round by round
   useEffect(() => {
@@ -145,60 +163,131 @@ export function Viewer3DPanel({
       )}
 
       {/* Floating top toolbar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-center justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-pastel/90 bg-cream/92 px-2.5 py-1.5 shadow-sm backdrop-blur-sm">
-          <label htmlFor="piece-selector" className="text-[11px] font-extrabold text-charcoal/60">
-            Vista:
-          </label>
-          <select
-            id="piece-selector"
-            value={selectedPieceId}
-            onChange={(e) => {
-              setIsPlaying(false);
-              onSelectedPieceChange(e.target.value);
-            }}
-            className="max-w-[260px] bg-transparent pr-1 text-xs font-bold text-charcoal outline-none"
-          >
-            <option value="all">Vista completa (ensamblada)</option>
-            {pattern.pieces.map((piece) => (
-              <option key={piece.id} value={piece.id}>
-                {piece.displayName} ({piece.rounds.length}v)
-              </option>
-            ))}
-          </select>
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-2 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-pastel/90 bg-cream/92 px-2.5 py-1.5 shadow-sm backdrop-blur-sm">
+            <label htmlFor="piece-selector" className="text-[11px] font-extrabold text-charcoal/60">
+              Vista:
+            </label>
+            <select
+              id="piece-selector"
+              value={selectedPieceId}
+              onChange={(e) => {
+                setIsPlaying(false);
+                onSelectedPieceChange(e.target.value);
+              }}
+              className="max-w-[240px] bg-transparent pr-1 text-xs font-bold text-charcoal outline-none"
+            >
+              <option value="all">Vista completa (ensamblada)</option>
+              {pattern.pieces.map((piece) => (
+                <option key={piece.id} value={piece.id}>
+                  {piece.displayName} ({piece.rounds.length}v)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              id="toggle-eyes"
+              type="button"
+              onClick={onToggleEyes}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-sm backdrop-blur-sm transition ${
+                showEyes
+                  ? 'border-coral/70 bg-pastel text-charcoal'
+                  : 'border-pastel bg-cream/92 text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+            >
+              {showEyes ? (
+                <Eye className="h-3.5 w-3.5 text-coral-dark" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5 text-charcoal/50" />
+              )}
+              <span>Ojos</span>
+            </button>
+
+            <button
+              id="reset-camera"
+              type="button"
+              onClick={() => sceneRef.current?.resetCamera()}
+              className="inline-flex items-center gap-1 rounded-xl border border-pastel bg-cream/92 px-2.5 py-1.5 text-xs font-bold text-charcoal shadow-sm backdrop-blur-sm transition hover:border-coral hover:bg-pastel-soft"
+              title="Centrar cámara 3D"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-coral-dark" />
+              <span className="hidden sm:inline">Centrar</span>
+            </button>
+          </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          <button
-            id="toggle-eyes"
-            type="button"
-            onClick={onToggleEyes}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold shadow-sm backdrop-blur-sm transition ${
-              showEyes
-                ? 'border-coral/70 bg-pastel text-charcoal'
-                : 'border-pastel bg-cream/92 text-charcoal/70 hover:bg-pastel-soft'
-            }`}
+        {/* Second slim floating row: Stitch style X/V & Fabric/Mesh mode */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-pastel/90 bg-cream/90 p-1 shadow-xs backdrop-blur-sm"
+            role="group"
+            aria-label="Estilo de punto bajo"
           >
-            {showEyes ? (
-              <Eye className="h-3.5 w-3.5 text-coral-dark" />
-            ) : (
-              <EyeOff className="h-3.5 w-3.5 text-charcoal/50" />
-            )}
-            <span>Ojos de seguridad</span>
-          </button>
+            <span className="px-1.5 text-[10px] font-extrabold uppercase tracking-wide text-charcoal/55">
+              Punto:
+            </span>
+            <button
+              id="stitch-style-x"
+              type="button"
+              onClick={() => onStitchStyleChange('X')}
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition ${
+                stitchStyle === 'X'
+                  ? 'bg-coral text-white shadow-2xs'
+                  : 'text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+              title="Punto en X (Yarn-Under, más compacto y firme)"
+            >
+              X (YU)
+            </button>
+            <button
+              id="stitch-style-v"
+              type="button"
+              onClick={() => onStitchStyleChange('V')}
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition ${
+                stitchStyle === 'V'
+                  ? 'bg-coral text-white shadow-2xs'
+                  : 'text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+              title="Punto en V (Yarn-Over, clásico más alto)"
+            >
+              V (YO)
+            </button>
+          </div>
 
           <button
-            id="reset-camera"
+            id="toggle-topology-mode"
             type="button"
-            onClick={() => sceneRef.current?.resetCamera()}
-            className="inline-flex items-center gap-1 rounded-xl border border-pastel bg-cream/92 px-2.5 py-1.5 text-xs font-bold text-charcoal shadow-sm backdrop-blur-sm transition hover:border-coral hover:bg-pastel-soft"
-            title="Centrar cámara 3D"
+            onClick={() => onRenderModeChange(renderMode === 'fabric' ? 'topology' : 'fabric')}
+            className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-extrabold shadow-xs backdrop-blur-sm transition ${
+              renderMode === 'topology'
+                ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                : 'border-pastel/90 bg-cream/90 text-charcoal/80 hover:bg-pastel-soft'
+            }`}
+            title="Alternar entre tejido realista y malla topológica de tensión"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-coral-dark" />
-            <span className="hidden sm:inline">Centrar</span>
+            <Grid2X2 className="h-3.5 w-3.5" />
+            <span>{renderMode === 'topology' ? 'Malla de tensión' : 'Tejido'}</span>
           </button>
         </div>
       </div>
+
+      {/* Strain legend when in topology inspection mode */}
+      {renderMode === 'topology' && (
+        <div className="pointer-events-none absolute left-3 bottom-[104px] hidden items-center gap-2 rounded-full border border-pastel bg-cream/90 px-2.5 py-1 text-[10px] font-bold text-charcoal/75 shadow-2xs backdrop-blur-xs sm:inline-flex">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-blue-500" /> Flojo
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" /> Ideal
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-red-500" /> Tenso
+          </span>
+        </div>
+      )}
 
       {/* Subtle hint */}
       <div className="pointer-events-none absolute right-3 bottom-[104px] hidden rounded-full bg-cream/85 px-2.5 py-1 text-[10px] font-semibold text-charcoal/60 shadow-2xs backdrop-blur-xs sm:block">

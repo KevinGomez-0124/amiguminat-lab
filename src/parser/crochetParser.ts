@@ -4,6 +4,8 @@ import type {
   ParsedPattern,
   ParsedPiece,
   ParsedRound,
+  StitchBodyType,
+  StitchShaping,
   StitchType,
   StitchUnit,
   YarnColor,
@@ -15,15 +17,25 @@ const MAX_NESTING_DEPTH = 6;
 
 const STITCH_SPECS: Record<
   Exclude<StitchType, 'am'>,
-  { consumes: number; produces: number; heightFactor: number; yarnFactor: number }
+  {
+    consumes: number;
+    produces: number;
+    heightFactor: number;
+    yarnFactor: number;
+    bodyType: StitchBodyType;
+    shaping: StitchShaping;
+  }
 > = {
-  pb: { consumes: 1, produces: 1, heightFactor: 1.0, yarnFactor: 1.0 },
-  aum: { consumes: 1, produces: 2, heightFactor: 1.0, yarnFactor: 1.0 },
-  dism: { consumes: 2, produces: 1, heightFactor: 1.0, yarnFactor: 1.0 },
-  pma: { consumes: 1, produces: 1, heightFactor: 1.45, yarnFactor: 1.35 },
-  pa: { consumes: 1, produces: 1, heightFactor: 1.95, yarnFactor: 1.75 },
-  pd: { consumes: 1, produces: 1, heightFactor: 0.45, yarnFactor: 0.65 },
-  cad: { consumes: 0, produces: 1, heightFactor: 0.6, yarnFactor: 0.55 },
+  pb: { consumes: 1, produces: 1, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'normal' },
+  aum: { consumes: 1, produces: 2, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'inc' },
+  aum3: { consumes: 1, produces: 3, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'inc' },
+  dism: { consumes: 2, produces: 1, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'dec' },
+  dism3: { consumes: 3, produces: 1, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'dec' },
+  pma: { consumes: 1, produces: 1, heightFactor: 1.48, yarnFactor: 1.35, bodyType: 'pma', shaping: 'normal' },
+  pa: { consumes: 1, produces: 1, heightFactor: 1.98, yarnFactor: 1.75, bodyType: 'pa', shaping: 'normal' },
+  pd: { consumes: 1, produces: 1, heightFactor: 0.42, yarnFactor: 0.65, bodyType: 'pd', shaping: 'normal' },
+  cad: { consumes: 0, produces: 1, heightFactor: 0.62, yarnFactor: 0.55, bodyType: 'cad', shaping: 'chain' },
+  bobble: { consumes: 1, produces: 1, heightFactor: 1.18, yarnFactor: 2.6, bodyType: 'bobble', shaping: 'bobble' },
 };
 
 const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
@@ -247,6 +259,8 @@ interface ParseRoundState {
   isMagicRing: boolean;
   consumedCount: number;
   producedCount: number;
+  baseCursor: number;
+  lastBatchStart: number;
   stitches: StitchUnit[];
   unknownTokens: string[];
   hadTrailingLoopOverride: boolean;
@@ -255,6 +269,9 @@ interface ParseRoundState {
 function pushStitchUnits(
   state: ParseRoundState,
   type: StitchType,
+  bodyType: StitchBodyType,
+  shaping: StitchShaping,
+  parentIndices: number[],
   count: number,
   heightFactor: number,
   yarnFactor: number
@@ -262,6 +279,9 @@ function pushStitchUnits(
   for (let i = 0; i < count; i += 1) {
     state.stitches.push({
       type,
+      bodyType,
+      shaping,
+      parentIndices: [...parentIndices],
       colorName: state.colorName,
       colorHex: state.colorHex,
       heightFactor,
@@ -283,12 +303,16 @@ function parseExpression(
   }
 
   let i = 0;
+  let lastWasStitch = false;
   const len = expr.length;
 
   while (i < len) {
     // Skip whitespace and common separators
     const sepMatch = expr.slice(i).match(/^[\s,;+·•|]+/);
     if (sepMatch) {
+      if (/[,;+·•|]/.test(sepMatch[0])) {
+        lastWasStitch = false;
+      }
       i += sepMatch[0].length;
       continue;
     }
@@ -298,6 +322,7 @@ function parseExpression(
     // Connector word "y"
     const yMatch = rest.match(/^y(?=\s|$|,)/i);
     if (yMatch) {
+      lastWasStitch = false;
       i += yMatch[0].length;
       continue;
     }
@@ -311,6 +336,7 @@ function parseExpression(
       const resolved = resolveColor(rawColor, palette);
       state.colorName = resolved.name;
       state.colorHex = resolved.hex;
+      lastWasStitch = false;
       i += inlineColorChange[0].length;
       continue;
     }
@@ -320,6 +346,7 @@ function parseExpression(
       const resolved = resolveColor(inlineColorPrefix[1], palette);
       state.colorName = resolved.name;
       state.colorHex = resolved.hex;
+      lastWasStitch = false;
       i += inlineColorPrefix[0].length;
       continue;
     }
@@ -329,22 +356,32 @@ function parseExpression(
       const resolved = resolveColor(bracketColor[1], palette);
       state.colorName = resolved.name;
       state.colorHex = resolved.hex;
+      lastWasStitch = false;
       i += bracketColor[0].length;
       continue;
     }
 
-    // Loop mode modifiers: "en BLO", "BLO", "en FLO", "FLO"
-    const loopMatch = rest.match(/^(?:(en)\s+)?(BLO|FLO)\b/i);
+    // Loop mode modifiers: "en BLO", "BLO", "en FLO", "FLO", "en ambas", "ambas hebras", "ambas"
+    const loopMatch = rest.match(/^(?:(en)\s+)?(BLO|FLO|ambas(?:\s+hebras)?)\b/i);
     if (loopMatch) {
-      const mode = loopMatch[2].toUpperCase() as LoopMode;
+      const rawMode = loopMatch[2].toUpperCase();
+      const mode: LoopMode = rawMode === 'BLO' ? 'BLO' : rawMode === 'FLO' ? 'FLO' : 'BOTH';
       const precededByEn = Boolean(loopMatch[1]);
-      state.loopMode = mode;
       if (precededByEn && state.stitches.length > 0) {
+        state.loopMode = mode;
         state.hadTrailingLoopOverride = true;
         for (const s of state.stitches) {
           s.loopMode = mode;
         }
+      } else if (lastWasStitch && state.lastBatchStart < state.stitches.length) {
+        // Postfix modifier like "6pb BLO, 6pb FLO" applies strictly to preceding token
+        for (let k = state.lastBatchStart; k < state.stitches.length; k += 1) {
+          state.stitches[k].loopMode = mode;
+        }
+      } else {
+        state.loopMode = mode;
       }
+      lastWasStitch = false;
       i += loopMatch[0].length;
       continue;
     }
@@ -367,9 +404,12 @@ function parseExpression(
         if (repeatRaw > MAX_REPEAT_COUNT) {
           state.unknownTokens.push(`repetición demasiado alta (×${repeatRaw})`);
         } else {
+          const groupStart = state.stitches.length;
           for (let r = 0; r < repeat; r += 1) {
             parseExpression(inner, state, palette, depth + 1);
           }
+          state.lastBatchStart = groupStart;
+          lastWasStitch = state.stitches.length > groupStart;
         }
         i = closeIdx + 1 + repMatch[0].length;
         continue;
@@ -380,8 +420,12 @@ function parseExpression(
         const resolved = resolveColor(inner.replace(/^(?:color|hilo)\s*:\s*/i, ''), palette);
         state.colorName = resolved.name;
         state.colorHex = resolved.hex;
+        lastWasStitch = false;
       } else {
+        const groupStart = state.stitches.length;
         parseExpression(inner, state, palette, depth + 1);
+        state.lastBatchStart = groupStart;
+        lastWasStitch = state.stitches.length > groupStart;
       }
       i = closeIdx + 1;
       continue;
@@ -395,31 +439,214 @@ function parseExpression(
       const count = magicMatch[1] ? Number(magicMatch[1]) : 6;
       const stitchType = (magicMatch[2]?.toLowerCase() ?? 'pb') as Exclude<
         StitchType,
-        'am' | 'aum' | 'dism'
+        'am' | 'aum' | 'aum3' | 'dism' | 'dism3' | 'bobble'
       >;
       const spec = STITCH_SPECS[stitchType] ?? STITCH_SPECS.pb;
       state.isMagicRing = true;
       state.producedCount += count;
-      pushStitchUnits(state, 'am', count, spec.heightFactor, spec.yarnFactor);
+      state.lastBatchStart = state.stitches.length;
+      pushStitchUnits(
+        state,
+        'am',
+        spec.bodyType,
+        'ring',
+        [],
+        count,
+        spec.heightFactor,
+        spec.yarnFactor
+      );
+      lastWasStitch = true;
       i += magicMatch[0].length;
       continue;
     }
 
-    // Standard stitch tokens (longest names first)
-    const stitchMatch = rest.match(/^(\d+)?\s*(dism|aum|pma|pb|pa|pd|cad)(?=$|[\s,;+·•|)])/i);
+    // Triple increase: aum3, aumt, aum triple (+ optional body type)
+    const inc3Match = rest.match(
+      /^(\d+)?\s*(?:aum\s*3|aumt|aum\s+triple)(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+    );
+    if (inc3Match) {
+      const count = inc3Match[1] ? Number(inc3Match[1]) : 1;
+      const bodyKey = (inc3Match[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
+      const bodySpec = STITCH_SPECS[bodyKey];
+      state.consumedCount += count;
+      state.producedCount += count * 3;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          'aum3',
+          bodySpec.bodyType,
+          'inc',
+          [pIdx],
+          3,
+          bodySpec.heightFactor,
+          bodySpec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += inc3Match[0].length;
+      continue;
+    }
+
+    // Triple decrease: dism3, dismt, dism triple (+ optional inv / body type)
+    const dec3Match = rest.match(
+      /^(\d+)?\s*(?:dism\s*3|dismt|dism\s+triple)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+    );
+    if (dec3Match) {
+      const count = dec3Match[1] ? Number(dec3Match[1]) : 1;
+      const bodyKey = (dec3Match[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
+      const bodySpec = STITCH_SPECS[bodyKey];
+      state.consumedCount += count * 3;
+      state.producedCount += count;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const p0 = state.baseCursor;
+        state.baseCursor += 3;
+        pushStitchUnits(
+          state,
+          'dism3',
+          bodySpec.bodyType,
+          'dec',
+          [p0, p0 + 1, p0 + 2],
+          1,
+          bodySpec.heightFactor,
+          bodySpec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += dec3Match[0].length;
+      continue;
+    }
+
+    // Standard increase (supports "aum", "aum pma", "aum de pma", "aum pa", "aum de pa")
+    const incMatch = rest.match(
+      /^(\d+)?\s*aum(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+    );
+    if (incMatch) {
+      const count = incMatch[1] ? Number(incMatch[1]) : 1;
+      const bodyKey = (incMatch[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
+      const bodySpec = STITCH_SPECS[bodyKey];
+      state.consumedCount += count;
+      state.producedCount += count * 2;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          'aum',
+          bodySpec.bodyType,
+          'inc',
+          [pIdx],
+          2,
+          bodySpec.heightFactor,
+          bodySpec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += incMatch[0].length;
+      continue;
+    }
+
+    // Standard or invisible decrease (supports "dism", "dism inv", "dism invisible", "dism pma", "dism pa")
+    const decMatch = rest.match(
+      /^(\d+)?\s*dism(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|pa|pb))?(?=$|[\s,;+·•|)])/i
+    );
+    if (decMatch) {
+      const count = decMatch[1] ? Number(decMatch[1]) : 1;
+      const bodyKey = (decMatch[2]?.toLowerCase() ?? 'pb') as 'pb' | 'pma' | 'pa';
+      const bodySpec = STITCH_SPECS[bodyKey];
+      state.consumedCount += count * 2;
+      state.producedCount += count;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const p0 = state.baseCursor;
+        state.baseCursor += 2;
+        pushStitchUnits(
+          state,
+          'dism',
+          bodySpec.bodyType,
+          'dec',
+          [p0, p0 + 1],
+          1,
+          bodySpec.heightFactor,
+          bodySpec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += decMatch[0].length;
+      continue;
+    }
+
+    // Textured cluster stitches: bobble, puff, piña, pina, popcorn, garbanzo
+    const bobbleMatch = rest.match(
+      /^(\d+)?\s*(?:bobble|puff|pi[nñ]a|popcorn|garbanzo)(?=$|[\s,;+·•|)])/i
+    );
+    if (bobbleMatch) {
+      const count = bobbleMatch[1] ? Number(bobbleMatch[1]) : 1;
+      const spec = STITCH_SPECS.bobble;
+      state.consumedCount += count;
+      state.producedCount += count;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          'bobble',
+          'bobble',
+          'bobble',
+          [pIdx],
+          1,
+          spec.heightFactor,
+          spec.yarnFactor
+        );
+      }
+      lastWasStitch = true;
+      i += bobbleMatch[0].length;
+      continue;
+    }
+
+    // Standard single-base stitch tokens (longest names first)
+    const stitchMatch = rest.match(/^(\d+)?\s*(pma|pb|pa|pd|cad)(?=$|[\s,;+·•|)])/i);
     if (stitchMatch) {
       const count = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
-      const rawType = stitchMatch[2].toLowerCase() as Exclude<StitchType, 'am'>;
+      const rawType = stitchMatch[2].toLowerCase() as 'pma' | 'pb' | 'pa' | 'pd' | 'cad';
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += count * spec.consumes;
       state.producedCount += count * spec.produces;
+      state.lastBatchStart = state.stitches.length;
 
-      if (rawType === 'aum') {
-        // Each increase consumes 1 and produces 2 pb-sized units (total yarnFactor = 2.0)
-        pushStitchUnits(state, 'pb', count * 2, spec.heightFactor, spec.yarnFactor);
-      } else {
-        pushStitchUnits(state, rawType, count, spec.heightFactor, spec.yarnFactor);
+      for (let k = 0; k < count; k += 1) {
+        if (spec.consumes === 0) {
+          pushStitchUnits(
+            state,
+            rawType,
+            spec.bodyType,
+            spec.shaping,
+            [],
+            1,
+            spec.heightFactor,
+            spec.yarnFactor
+          );
+        } else {
+          const pIdx = state.baseCursor;
+          state.baseCursor += 1;
+          pushStitchUnits(
+            state,
+            rawType,
+            spec.bodyType,
+            spec.shaping,
+            [pIdx],
+            1,
+            spec.heightFactor,
+            spec.yarnFactor
+          );
+        }
       }
+      lastWasStitch = true;
       i += stitchMatch[0].length;
       continue;
     }
@@ -428,6 +655,7 @@ function parseExpression(
     const unknownMatch = rest.match(/^[^\s,;+·•|()[\]]+/);
     const badToken = unknownMatch ? unknownMatch[0] : rest[0];
     state.unknownTokens.push(badToken);
+    lastWasStitch = false;
     i += badToken.length;
   }
 }
@@ -581,6 +809,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         isMagicRing: false,
         consumedCount: 0,
         producedCount: 0,
+        baseCursor: 0,
+        lastBatchStart: 0,
         stitches: [],
         unknownTokens: [],
         hadTrailingLoopOverride: false,
@@ -666,7 +896,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
           yarnWeightedStitches: yarnWeighted,
           colorName: dominant.name,
           colorHex: dominant.hex,
-          stitches: state.stitches.map((s) => ({ ...s })),
+          stitches: state.stitches.map((s) => ({ ...s, parentIndices: [...s.parentIndices] })),
           status,
           messages,
         };

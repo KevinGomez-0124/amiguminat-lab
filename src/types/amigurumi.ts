@@ -1,4 +1,23 @@
-export type StitchType = 'am' | 'pb' | 'aum' | 'dism' | 'pma' | 'pa' | 'pd' | 'cad';
+export type StitchType =
+  | 'am'
+  | 'pb'
+  | 'aum'
+  | 'aum3'
+  | 'dism'
+  | 'dism3'
+  | 'pma'
+  | 'pa'
+  | 'pd'
+  | 'cad'
+  | 'bobble';
+
+export type StitchBodyType = 'pb' | 'pma' | 'pa' | 'pd' | 'cad' | 'bobble';
+
+export type StitchShaping = 'normal' | 'inc' | 'dec' | 'chain' | 'ring' | 'bobble';
+
+export type StitchStyle = 'X' | 'V';
+
+export type RenderMode = 'fabric' | 'topology';
 
 export type LoopMode = 'BOTH' | 'BLO' | 'FLO';
 
@@ -10,6 +29,9 @@ export interface YarnColor {
 
 export interface StitchUnit {
   type: StitchType;
+  bodyType: StitchBodyType;
+  shaping: StitchShaping;
+  parentIndices: number[];
   colorName: string;
   colorHex: string;
   heightFactor: number;

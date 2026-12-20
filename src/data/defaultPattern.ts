@@ -1,5 +1,14 @@
 import type { YarnColor } from '../types/amigurumi';
 
+export type PatternPresetId = 'jirafa' | 'bolita' | 'curva';
+
+export interface PatternPreset {
+  id: PatternPresetId;
+  label: string;
+  description: string;
+  pattern: string;
+}
+
 export const DEFAULT_YARN_PALETTE: YarnColor[] = [
   { id: 'amarillo', name: 'Amarillo', hex: '#F5C842' },
   { id: 'cafe', name: 'Café', hex: '#7B4B2A' },
@@ -85,3 +94,63 @@ Color: café
 4v: (1pb, 1dism)×3 (6)
 Cambio de color (amarillo)
 5v-6v: 6pb (6)`;
+
+export const SPHERE_TEST_PATTERN = `# Bolita perfecta — Prueba de precisión topológica
+
+BOLITA
+Color: rosa coral
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: 30pb (30)
+Cambio de color (blanco)
+7v-8v: 30pb (30)
+Cambio de color (rosa coral)
+9v: 30pb (30)
+10v: (3pb, 1dism)×6 (24)
+11v: (2pb, 1dism)×6 (18)
+12v: (1pb, 1dism)×6 (12)
+13v: 6dism (6)`;
+
+export const CURVE_TECHNIQUES_PATTERN = `# Curva y técnicas — Base BLO, barriga asimétrica, pma/pa y bobble
+
+FIGURA
+Color: amarillo
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: BLO 18pb (18)
+5v: 18pb (18)
+Cambio de color (rosa coral)
+6v: 6pb, 6aum, 6pb (24)
+7v: 6pb, 12pb, 6pb (24)
+8v: 6pb, 4pb, 1bobble, 2pb, 1bobble, 4pb, 6pb (24)
+Cambio de color (blanco)
+9v: 6pb, 4pma, 4pa, 4pma, 6pb (24)
+10v: 6pb, 6dism inv, 6pb (18)
+Cambio de color (amarillo)
+11v: (1pb, 1dism)×6 (12)
+12v: 6dism (6)`;
+
+export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
+  jirafa: {
+    id: 'jirafa',
+    label: 'Jirafita AMIGUMINAT',
+    description: 'Jirafa ensamblada de 7 secciones y 11 piezas físicas',
+    pattern: DEFAULT_GIRAFFE_PATTERN,
+  },
+  bolita: {
+    id: 'bolita',
+    label: 'Bolita perfecta',
+    description: 'Esfera pura 6→30→6 con franja blanca para validar precisión',
+    pattern: SPHERE_TEST_PATTERN,
+  },
+  curva: {
+    id: 'curva',
+    label: 'Curva y técnicas',
+    description: 'Base BLO, barriga asimétrica, bobble, pma/pa y dism inv',
+    pattern: CURVE_TECHNIQUES_PATTERN,
+  },
+};

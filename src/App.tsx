@@ -1,19 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_GIRAFFE_PATTERN, DEFAULT_YARN_PALETTE } from './data/defaultPattern';
+import {
+  DEFAULT_GIRAFFE_PATTERN,
+  DEFAULT_YARN_PALETTE,
+  PATTERN_PRESETS,
+  type PatternPresetId,
+} from './data/defaultPattern';
 import { calculateCostBreakdown, DEFAULT_COST_CONFIG } from './engine/costEngine';
 import { normalizeText, parseCrochetPattern } from './parser/crochetParser';
-import type { CostConfig, YarnColor } from './types/amigurumi';
+import type { CostConfig, RenderMode, StitchStyle, YarnColor } from './types/amigurumi';
 import { HeaderBar } from './components/HeaderBar';
 import { PatternEditorPanel } from './components/PatternEditorPanel';
 import { Viewer3DPanel } from './components/Viewer3DPanel';
 import { CostEnginePanel } from './components/CostEnginePanel';
 
 export function App() {
+  const [activePreset, setActivePreset] = useState<PatternPresetId>('jirafa');
   const [patternText, setPatternText] = useState<string>(DEFAULT_GIRAFFE_PATTERN);
   const [palette, setPalette] = useState<YarnColor[]>(DEFAULT_YARN_PALETTE);
   const [costConfig, setCostConfig] = useState<CostConfig>(DEFAULT_COST_CONFIG);
   const [selectedPieceId, setSelectedPieceId] = useState<string | 'all'>('all');
   const [showEyes, setShowEyes] = useState<boolean>(true);
+  const [stitchStyle, setStitchStyle] = useState<StitchStyle>('X');
+  const [renderMode, setRenderMode] = useState<RenderMode>('fabric');
 
   const parsed = useMemo(
     () => parseCrochetPattern(patternText, palette),
@@ -79,17 +87,33 @@ export function App() {
     setCostConfig((prev) => ({ ...prev, [key]: value }));
   };
 
+  const handleSelectPreset = (presetId: PatternPresetId) => {
+    const preset = PATTERN_PRESETS[presetId];
+    setActivePreset(presetId);
+    setPatternText(preset.pattern);
+    setSelectedPieceId('all');
+    setRenderMode('fabric');
+  };
+
   const handleResetGiraffe = () => {
+    setActivePreset('jirafa');
     setPalette(DEFAULT_YARN_PALETTE);
     setPatternText(DEFAULT_GIRAFFE_PATTERN);
     setSelectedPieceId('all');
     setShowEyes(true);
+    setStitchStyle('X');
+    setRenderMode('fabric');
     setCostConfig(DEFAULT_COST_CONFIG);
   };
 
   return (
     <div className="flex min-h-screen flex-col bg-cream text-charcoal lg:h-screen lg:overflow-hidden">
-      <HeaderBar pattern={parsed} onResetGiraffe={handleResetGiraffe} />
+      <HeaderBar
+        pattern={parsed}
+        activePreset={activePreset}
+        onSelectPreset={handleSelectPreset}
+        onResetGiraffe={handleResetGiraffe}
+      />
 
       <main className="grid flex-1 grid-cols-1 lg:h-[calc(100vh-56px)] lg:grid-cols-[370px_minmax(0,1fr)_370px] xl:grid-cols-[395px_minmax(0,1fr)_385px]">
         <PatternEditorPanel
@@ -111,6 +135,11 @@ export function App() {
           totalVisibleRounds={totalVisibleRounds}
           showEyes={showEyes}
           onToggleEyes={() => setShowEyes((v) => !v)}
+          stitchStyle={stitchStyle}
+          onStitchStyleChange={setStitchStyle}
+          renderMode={renderMode}
+          onRenderModeChange={setRenderMode}
+          hookPreset={costConfig.hookPreset}
         />
 
         <CostEnginePanel

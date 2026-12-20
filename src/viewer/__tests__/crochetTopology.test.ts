@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_YARN_PALETTE,
+  SPHERE_TEST_PATTERN,
+} from '../../data/defaultPattern';
+import { parseCrochetPattern } from '../../parser/crochetParser';
+import { solveCrochetPiece } from '../crochetTopology';
+
+function ringCentroid(
+  positions: Float32Array,
+  nodeStart: number,
+  count: number
+): { x: number; y: number; z: number } {
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (let j = 0; j < count; j += 1) {
+    const idx = nodeStart + j;
+    x += positions[idx * 3];
+    y += positions[idx * 3 + 1];
+    z += positions[idx * 3 + 2];
+  }
+  return { x: x / count, y: y / count, z: z / count };
+}
+
+describe('solveCrochetPiece (motor topológico XPBD)', () => {
+  it('resuelve la bolita perfecta como una esfera proporcionada sin NaN y con tensión cercana a 1.0', () => {
+    const parsed = parseCrochetPattern(SPHERE_TEST_PATTERN, DEFAULT_YARN_PALETTE);
+    const piece = parsed.pieces[0];
+    const solved = solveCrochetPiece(piece, piece.rounds, 'X');
+
+    for (let i = 0; i < solved.positions.length; i += 1) {
+      expect(Number.isFinite(solved.positions[i])).toBe(true);
+    }
+
+    expect(solved.hasBottomCap).toBe(true);
+    expect(solved.hasTopCap).toBe(true);
+
+    const ratio = solved.height / (2 * solved.maxRadius);
+    expect(ratio).toBeGreaterThanOrEqual(0.82);
+    expect(ratio).toBeLessThanOrEqual(1.18);
+
+    expect(solved.meanStrain).toBeGreaterThan(0.82);
+    expect(solved.meanStrain).toBeLessThan(1.18);
+  });
+
+  it('desplaza el centroide hacia el lado con aumentos agrupados (asimetría real)', () => {
+    const symPattern = `SIM
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: 24pb (24)`;
+
+    const asymPattern = `ASIM
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: 6pb, 6aum, 6pb (24)
+5v: 24pb (24)`;
+
+    const symParsed = parseCrochetPattern(symPattern, DEFAULT_YARN_PALETTE);
+    const asymParsed = parseCrochetPattern(asymPattern, DEFAULT_YARN_PALETTE);
+
+    const symSolved = solveCrochetPiece(symParsed.pieces[0], symParsed.pieces[0].rounds, 'X');
+    const asymSolved = solveCrochetPiece(asymParsed.pieces[0], asymParsed.pieces[0].rounds, 'X');
+
+    const symR4 = symSolved.rings[3];
+    const asymR4 = asymSolved.rings[3];
+    const symC = ringCentroid(symSolved.positions, symR4.nodeStart, symR4.count);
+    const asymC = ringCentroid(asymSolved.positions, asymR4.nodeStart, asymR4.count);
+
+    const symOffset = Math.hypot(symC.x, symC.z);
+    const asymOffset = Math.hypot(asymC.x, asymC.z);
+
+    expect(asymOffset).toBeGreaterThan(symOffset + 0.08);
+  });
+
+  it('genera inclinación real en altura Y cuando un lado lleva puntos altos (pa) frente a pb', () => {
+    const tiltedPattern = `INCLINADA
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: 6pb, 6pa, 6pb (18)`;
+
+    const parsed = parseCrochetPattern(tiltedPattern, DEFAULT_YARN_PALETTE);
+    const piece = parsed.pieces[0];
+    const solved = solveCrochetPiece(piece, piece.rounds, 'X');
+    const r4 = solved.rings[3];
+
+    let pbYSum = 0;
+    let pbCount = 0;
+    let paYSum = 0;
+    let paCount = 0;
+
+    for (let j = 0; j < r4.count; j += 1) {
+      const y = solved.positions[(r4.nodeStart + j) * 3 + 1];
+      if (r4.round.stitches[j].bodyType === 'pa') {
+        paYSum += y;
+        paCount += 1;
+      } else {
+        pbYSum += y;
+        pbCount += 1;
+      }
+    }
+
+    expect(paCount).toBe(6);
+    expect(pbCount).toBe(12);
+    expect(paYSum / paCount).toBeGreaterThan(pbYSum / pbCount + 0.14);
+  });
+
+  it('crea una transición angular más cerrada en BLO que en BOTH (planta a pared)', () => {
+    const makeBaseCup = (mod: string) => `BASE
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: ${mod} 18pb (18)
+5v: 18pb (18)`;
+
+    const bothParsed = parseCrochetPattern(makeBaseCup(''), DEFAULT_YARN_PALETTE);
+    const bloParsed = parseCrochetPattern(makeBaseCup('BLO'), DEFAULT_YARN_PALETTE);
+
+    const bothSolved = solveCrochetPiece(bothParsed.pieces[0], bothParsed.pieces[0].rounds, 'X');
+    const bloSolved = solveCrochetPiece(bloParsed.pieces[0], bloParsed.pieces[0].rounds, 'X');
+
+    const measureAvgRadius = (solved: ReturnType<typeof solveCrochetPiece>, ringIdx: number) => {
+      const ring = solved.rings[ringIdx];
+      let sum = 0;
+      for (let j = 0; j < ring.count; j += 1) {
+        const idx = ring.nodeStart + j;
+        sum += Math.hypot(
+          solved.positions[idx * 3] - solved.centroidX,
+          solved.positions[idx * 3 + 2] - solved.centroidZ
+        );
+      }
+      return sum / ring.count;
+    };
+
+    const bothR4 = measureAvgRadius(bothSolved, 3);
+    const bloR4 = measureAvgRadius(bloSolved, 3);
+
+    // BLO pulls the corner tighter / steeper upward rather than ballooning outward
+    expect(bloR4).toBeLessThan(bothR4);
+  });
+});

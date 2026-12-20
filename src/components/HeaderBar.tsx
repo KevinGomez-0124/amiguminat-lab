@@ -1,19 +1,29 @@
 import { useState } from 'react';
 import { AlertTriangle, BookOpen, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import type { ParsedPattern } from '../types/amigurumi';
+import { PATTERN_PRESETS, type PatternPresetId } from '../data/defaultPattern';
 
 interface HeaderBarProps {
   pattern: ParsedPattern;
+  activePreset: PatternPresetId;
+  onSelectPreset: (presetId: PatternPresetId) => void;
   onResetGiraffe: () => void;
 }
 
-export function HeaderBar({ pattern, onResetGiraffe }: HeaderBarProps) {
+const PRESET_LIST: PatternPresetId[] = ['jirafa', 'bolita', 'curva'];
+
+export function HeaderBar({
+  pattern,
+  activePreset,
+  onSelectPreset,
+  onResetGiraffe,
+}: HeaderBarProps) {
   const [showGuide, setShowGuide] = useState(false);
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-pastel bg-cream/95 px-4 backdrop-blur-sm">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-pastel bg-cream/95 px-3 backdrop-blur-sm sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-coral shadow-sm">
             <svg viewBox="0 0 40 40" className="h-6 w-6" aria-hidden="true">
               <circle cx="20" cy="20" r="15" fill="#FFFDFB" opacity="0.24" />
@@ -27,20 +37,38 @@ export function HeaderBar({ pattern, onResetGiraffe }: HeaderBarProps) {
               <circle cx="29" cy="11" r="3.4" fill="#FFD23F" />
             </svg>
           </div>
-          <div className="flex min-w-0 items-baseline gap-2.5">
-            <h1 className="truncate font-display text-xl font-bold tracking-tight text-charcoal">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h1 className="truncate font-display text-lg font-bold tracking-tight text-charcoal sm:text-xl">
               Amiguminat Lab
             </h1>
-            <span className="hidden text-xs font-semibold text-charcoal/55 sm:inline">
+            <span className="hidden text-xs font-semibold text-charcoal/55 xl:inline">
               Taller 3D &amp; Costeo
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="hidden items-center gap-1.5 rounded-xl border border-pastel bg-pastel-soft/75 px-2 py-1 sm:flex">
+            <label htmlFor="preset-selector" className="text-[11px] font-extrabold text-charcoal/60">
+              Ejemplo:
+            </label>
+            <select
+              id="preset-selector"
+              value={activePreset}
+              onChange={(e) => onSelectPreset(e.target.value as PatternPresetId)}
+              className="bg-transparent text-xs font-bold text-charcoal outline-none"
+            >
+              {PRESET_LIST.map((id) => (
+                <option key={id} value={id}>
+                  {PATTERN_PRESETS[id].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div
             id="pattern-status-badge"
-            className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold md:inline-flex ${
+            className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold lg:inline-flex ${
               pattern.hasErrors
                 ? 'border border-red-200 bg-red-50 text-red-700'
                 : 'border border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -66,18 +94,18 @@ export function HeaderBar({ pattern, onResetGiraffe }: HeaderBarProps) {
             id="open-syntax-guide"
             type="button"
             onClick={() => setShowGuide(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-pastel bg-pastel-soft px-3 py-1.5 text-xs font-bold text-charcoal transition hover:border-coral hover:bg-pastel"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-pastel bg-pastel-soft px-2.5 py-1.5 text-xs font-bold text-charcoal transition hover:border-coral hover:bg-pastel"
           >
             <BookOpen className="h-3.5 w-3.5 text-coral-dark" />
-            <span className="hidden sm:inline">Guía de sintaxis</span>
-            <span className="sm:hidden">Guía</span>
+            <span className="hidden md:inline">Guía de sintaxis</span>
+            <span className="md:hidden">Guía</span>
           </button>
 
           <button
             id="reset-giraffe-btn"
             type="button"
             onClick={onResetGiraffe}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-coral px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-coral-dark active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-coral px-2.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-coral-dark active:scale-[0.98]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Restaurar Jirafita</span>
@@ -104,7 +132,7 @@ export function HeaderBar({ pattern, onResetGiraffe }: HeaderBarProps) {
                   Guía de sintaxis en español
                 </h2>
                 <p className="text-xs text-charcoal/65">
-                  Así entiende Amiguminat Lab tus patrones de crochet
+                  Así entiende Amiguminat Lab tus patrones y topología 3D real
                 </p>
               </div>
               <button
@@ -133,62 +161,63 @@ OREJAS (×2)`}
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Vueltas, rangos y conteo esperado
+                  Vueltas, rangos y forma asimétrica
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
 {`1v: am de 6pb (6)
-2v: 6aum (12)
 6v-8v: 22pb
-19v: (6pb, 1dism)×6, 4pb (46)`}
+9v: 6pb, 6aum, 6pb (24)      # Barriga/mejilla a un lado
+10v: 6pb, 4pma, 4pa, 4pma, 6pb (24)`}
                 </pre>
               </section>
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Puntos soportados
+                  Puntos y técnicas soportadas
                 </h3>
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">am</strong> — Anillo mágico
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pb</strong> — Punto bajo
+                    <strong className="font-mono">pb</strong> — Punto bajo (X / V)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">aum</strong> — Aumento (consume 1, deja 2)
+                    <strong className="font-mono">aum / aum pma</strong> — Aumento (1→2)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">dism</strong> — Disminución (consume 2, deja 1)
+                    <strong className="font-mono">aum3</strong> — Aumento triple (1→3)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pma</strong> — Punto medio alto
+                    <strong className="font-mono">dism / dism inv</strong> — Disminución (2→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pa</strong> — Punto alto
+                    <strong className="font-mono">dism3</strong> — Disminución triple (3→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pd</strong> — Punto deslizado
+                    <strong className="font-mono">pma / pa</strong> — Medio alto / Alto
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">cad</strong> — Cadena
+                    <strong className="font-mono">pd / cad</strong> — Deslizado / Cadena
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">BLO</strong> — Hebra trasera
+                    <strong className="font-mono">bobble / puff / piña</strong> — Bulto 3D
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">FLO</strong> — Hebra delantera
+                    <strong className="font-mono">BLO / FLO / ambas</strong> — Hebras y quiebre
                   </div>
                 </div>
               </section>
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Cambios de color
+                  Cambios de color y hebra parcial
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
 {`Color: café
 Cambio de color (amarillo)
-5v: 6pb, Cambio de color (blanco), 6pb (12)`}
+5v: 6pb BLO, 6pb FLO (12)
+6v: 6pb, Cambio de color (blanco), 6pb (12)`}
                 </pre>
               </section>
             </div>
