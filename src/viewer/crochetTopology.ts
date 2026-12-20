@@ -629,10 +629,7 @@ export function solveCrochetPiece(
   }
 
   // Optional pumpkin rib sculpting (e.g. "Gajos: 6" or "Gajos: 8")
-  if (
-    _piece.ribsCount >= 4 &&
-    rings.length >= 4
-  ) {
+  if (_piece.ribsCount >= 4 && rings.length >= 4) {
     let rawMinY = Infinity;
     let rawMaxY = -Infinity;
     let rawSumX = 0;
@@ -648,8 +645,15 @@ export function solveCrochetPiece(
     const midY = (rawMinY + rawMaxY) * 0.5;
     const cx = rawSumX / Math.max(1, nodeCount);
     const cz = rawSumZ / Math.max(1, nodeCount);
+
+    let rawMaxR = 0.25;
+    for (let i = 0; i < nodeCount; i += 1) {
+      const rad = Math.hypot(positions[i * 3] - cx, positions[i * 3 + 2] - cz);
+      if (rad > rawMaxR) rawMaxR = rad;
+    }
+
     const ribs = _piece.ribsCount;
-    const squashY = 0.78;
+    const squashY = 0.84;
 
     for (let i = 0; i < nodeCount; i += 1) {
       const dx = positions[i * 3] - cx;
@@ -657,21 +661,25 @@ export function solveCrochetPiece(
       const dz = positions[i * 3 + 2] - cz;
       const yNorm = Math.max(0, Math.min(1, (positions[i * 3 + 1] - rawMinY) / rawH));
       const r = Math.hypot(dx, dz);
+      const rNorm = Math.min(1, r / rawMaxR);
       const theta = Math.atan2(dz, dx);
 
       // Vertical envelope is 0 at poles and 1 at equator
       const env = Math.sin(Math.PI * yNorm);
-      // Narrow indentation grooves between plump rounded lobes
-      const groove = Math.pow(0.5 + 0.5 * Math.cos(ribs * theta), 3.0);
-      const radialScale = 1.06 - 0.22 * groove * env;
+      // Rounded pillowy belly + smooth sine lobes (avoids hexagonal facets on 24-pt pumpkins)
+      const belly = 0.96 + 0.14 * Math.pow(env, 0.85);
+      const groove = Math.pow(0.5 + 0.5 * Math.cos(ribs * theta), 1.55);
+      const radialScale = belly - 0.19 * groove * env;
 
       if (r > 1e-4) {
         positions[i * 3] = cx + dx * radialScale;
         positions[i * 3 + 2] = cz + dz * radialScale;
       }
 
-      // Gently squash pumpkin height and dimple poles where yarn pulls tight
-      const poleDip = Math.pow(Math.abs(yNorm - 0.5) * 2, 2.2) * (rawH * 0.14);
+      // Gently squash height and dimple mainly near the center poles (keeping shoulders plump)
+      const verticalEnd = Math.pow(Math.abs(yNorm - 0.5) * 2, 1.8);
+      const poleProximity = 0.28 + 0.72 * Math.pow(Math.max(0, 1 - rNorm), 1.5);
+      const poleDip = verticalEnd * poleProximity * (rawH * 0.16);
       const signedDip = dy >= 0 ? -poleDip : poleDip;
       positions[i * 3 + 1] = midY + dy * squashY + signedDip;
     }
