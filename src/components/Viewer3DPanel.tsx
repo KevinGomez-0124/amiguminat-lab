@@ -157,7 +157,7 @@ export function Viewer3DPanel({
               setIsPlaying(false);
               onSelectedPieceChange(e.target.value);
             }}
-            className="max-w-[200px] bg-transparent text-xs font-bold text-charcoal outline-none"
+            className="max-w-[260px] bg-transparent pr-1 text-xs font-bold text-charcoal outline-none"
           >
             <option value="all">Vista completa (ensamblada)</option>
             {pattern.pieces.map((piece) => (
@@ -201,7 +201,7 @@ export function Viewer3DPanel({
       </div>
 
       {/* Subtle hint */}
-      <div className="pointer-events-none absolute right-3 bottom-20 hidden rounded-full bg-cream/75 px-2.5 py-1 text-[10px] font-semibold text-charcoal/55 backdrop-blur-xs sm:block">
+      <div className="pointer-events-none absolute right-3 bottom-[104px] hidden rounded-full bg-cream/85 px-2.5 py-1 text-[10px] font-semibold text-charcoal/60 shadow-2xs backdrop-blur-xs sm:block">
         Arrastra para rotar · Rueda para zoom
       </div>
 
