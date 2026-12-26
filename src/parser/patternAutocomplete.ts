@@ -33,6 +33,7 @@ const SHAPE_OPTIONS: Array<{ value: PieceShapeMode; detail: string }> = [
   { value: 'plana', detail: 'Pieza doble plana con curva suave (orejas/hojas/alas)' },
   { value: 'oval', detail: 'Forma ovalada mullida (hocico)' },
   { value: 'parche', detail: 'Disco convexo pegado a la superficie (manchas/mejillas)' },
+  { value: 'bufanda', detail: 'Bufanda o collarín tejido con caída frontal y flecos' },
 ];
 
 const ZONE_OPTIONS: Array<{ value: AttachZone; detail: string }> = [
@@ -44,6 +45,7 @@ const ZONE_OPTIONS: Array<{ value: AttachZone; detail: string }> = [
   { value: 'frente-izq', detail: 'Frontal izquierda' },
   { value: 'frente-der', detail: 'Frontal derecha' },
   { value: 'atras', detail: 'Espalda / -Z (cola / espinas)' },
+  { value: 'cuello', detail: 'Rodeando cuello o cintura (bufanda / collar / cinturón)' },
 ];
 
 const JOIN_OPTIONS: Array<{ value: JoinType; detail: string }> = [
@@ -52,6 +54,7 @@ const JOIN_OPTIONS: Array<{ value: JoinType; detail: string }> = [
   { value: 'aplanado', detail: 'Une con borde aplanado (sin esquina)' },
   { value: 'continuo', detail: 'Solapa suave simulando tejido continuo' },
   { value: 'parche', detail: 'Aplique plano pegado sobre la curvatura' },
+  { value: 'sentado', detail: 'Patas horizontales apoyadas hacia adelante' },
 ];
 
 const PIECE_TEMPLATES = [
@@ -64,6 +67,7 @@ const PIECE_TEMPLATES = [
   { label: 'ALAS (×2)', detail: 'Par de alas laterales' },
   { label: 'HOCICO', detail: 'Hocico oval frontal' },
   { label: 'MEJILLAS (×2)', detail: 'Par simétrico frontal' },
+  { label: 'BUFANDA', detail: 'Bufanda o collarín alrededor del cuello' },
   { label: 'TALLO', detail: 'Tallo superior' },
   { label: 'HOJA', detail: 'Hoja lateral superior' },
 ];

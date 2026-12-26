@@ -35,6 +35,8 @@ export interface VisualRound {
   expectedBase: number | null;
   messages: string[];
   declaredCount: number | null;
+  rawExpr?: string;
+  endColorName?: string;
 }
 
 export interface VisualPiece {
@@ -315,12 +317,26 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       const runs = runLengthEncode(steps);
       const tokens = runsToVisualTokens(runs, round.isMagicRing);
 
+      const distinctColors = new Set(round.stitches.map((s) => s.colorHex));
+      const isTapestry = distinctColors.size > 1;
+      const rawColonIdx = round.rawText.indexOf(':');
+      const extractedRawExpr = isTapestry
+        ? (rawColonIdx >= 0 ? round.rawText.slice(rawColonIdx + 1) : round.rawText)
+            .replace(/\s*\(\s*\d+\s*(?:pts?|puntos?)?\s*\)\s*$/i, '')
+            .trim()
+        : undefined;
+      const startColorName = isTapestry ? round.stitches[0].colorName : round.colorName;
+      const startColorHex = isTapestry ? round.stitches[0].colorHex : round.colorHex;
+      const endColorName = isTapestry
+        ? round.stitches[round.stitches.length - 1].colorName
+        : undefined;
+
       groupedRounds.push({
         id: `${piece.id}-vr${round.roundNumber}-l${round.sourceLine}`,
         startRound: round.roundNumber,
         endRound: round.roundNumber,
-        colorName: round.colorName,
-        colorHex: round.colorHex,
+        colorName: startColorName,
+        colorHex: startColorHex,
         loopMode: detectRoundLoopMode(round),
         tokens,
         status: round.status,
@@ -328,6 +344,8 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
         expectedBase: round.expectedBase,
         messages: [...round.messages],
         declaredCount: round.declaredCount,
+        rawExpr: extractedRawExpr,
+        endColorName,
       });
     }
 
@@ -404,6 +422,13 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
         round.endRound > round.startRound
           ? `${round.startRound}v-${round.endRound}v`
           : `${round.startRound}v`;
+
+      if (round.rawExpr) {
+        lines.push(`${label}: ${round.rawExpr} (${round.producedCount})`);
+        activeColorNorm = normalizeText(round.endColorName ?? roundColor);
+        continue;
+      }
+
       const expr = tokensToExpression(round.tokens, round.loopMode);
       const produced = calcTokensProduced(round.tokens);
 

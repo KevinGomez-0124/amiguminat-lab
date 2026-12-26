@@ -257,4 +257,32 @@ Forma: parche
     expect(dpaY).toBeGreaterThan(paY + 0.1);
     expect(tpaY).toBeGreaterThan(dpaY + 0.1);
   });
+
+  it('alinea la mitad de la vuelta al frente (+Z) para tapestry y mantiene esferas firmes', () => {
+    const ball = `ESFERA
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v-9v: 30pb (30)
+10v: (3pb, 1dism)×6 (24)
+11v: (2pb, 1dism)×6 (18)
+12v: (1pb, 1dism)×6 (12)
+13v: 6dism (6)`;
+    const p = parseCrochetPattern(ball, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    const ratio = s.height / (2 * s.maxRadius);
+    expect(ratio).toBeGreaterThanOrEqual(0.88);
+    expect(ratio).toBeLessThanOrEqual(1.12);
+
+    // Pure ring check: stitch j = count / 2 sits dead-center front (+Z)
+    const ring = `ANILLO
+1v: am de 12pb (12)`;
+    const rp = parseCrochetPattern(ring, DEFAULT_YARN_PALETTE).pieces[0];
+    const rs = solveCrochetPiece(rp, rp.rounds, 'X');
+    const midIdx = rs.rings[0].nodeStart + 6;
+    expect(rs.positions[midIdx * 3 + 2]).toBeGreaterThan(0);
+    expect(Math.abs(rs.positions[midIdx * 3])).toBeLessThan(0.25);
+  });
 });

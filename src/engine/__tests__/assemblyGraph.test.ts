@@ -86,4 +86,32 @@ Conectar: PIEZA A, arriba, cosido
     // At least one node must have been promoted to root to break the cycle
     expect(graph.nodes.some((n) => n.parentId === null)).toBe(true);
   });
+
+  it('resuelve rol scarf, zona cuello, forma bufanda y unión sentado', () => {
+    const pattern = `CUERPO
+Color: negro
+1v: am de 6pb (6)
+2v: 6aum (12)
+
+PATAS (×2)
+Color: naranja
+Forma: plana
+Conectar: CUERPO, abajo, sentado, prof 30%, ángulo 22°
+1v: am de 6pb (6)
+
+BUFANDA
+Color: rojo
+1v: 18cad (18)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    const graph = resolveAssemblyGraph(parsed);
+
+    const legs = graph.nodes.find((n) => n.role === 'leg');
+    expect(legs?.joinType).toBe('sentado');
+    expect(legs?.zone).toBe('abajo');
+
+    const scarf = graph.nodes.find((n) => n.role === 'scarf');
+    expect(scarf?.zone).toBe('cuello');
+    expect(scarf?.shapeMode).toBe('bufanda');
+    expect(scarf?.parentName).toBe('CUERPO');
+  });
 });

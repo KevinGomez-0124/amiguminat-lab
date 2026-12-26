@@ -53,4 +53,20 @@ describe('patternSerializer (sincronización Visual ↔ Código)', () => {
     expect(buildSmartDecreaseExpr(18)).toBe('(1pb, 1dism)×6');
     expect(buildSmartDecreaseExpr(12)).toBe('6dism');
   });
+
+  it('preserva cambios de color inline (tapestry) en round-trip Visual ↔ Código', () => {
+    const tapestry = `CABEZA
+Color: negro
+1v: am de 12pb (12)
+2v: 4pb, Cambio de color (blanco), 4pb, Cambio de color (negro), 4pb (12)`;
+    const visual = parseToVisualModel(tapestry, DEFAULT_YARN_PALETTE);
+    const serialized = serializeVisualModel(visual);
+    const reparsed = parseCrochetPattern(serialized, DEFAULT_YARN_PALETTE);
+
+    expect(reparsed.hasErrors).toBe(false);
+    const colors = reparsed.pieces[0].rounds[1].stitches.map((s) => s.colorName);
+    expect(colors.slice(0, 4).every((c) => c === 'Negro')).toBe(true);
+    expect(colors.slice(4, 8).every((c) => c === 'Blanco')).toBe(true);
+    expect(colors.slice(8, 12).every((c) => c === 'Negro')).toBe(true);
+  });
 });

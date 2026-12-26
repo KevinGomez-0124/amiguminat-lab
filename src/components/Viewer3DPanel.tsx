@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Eye, EyeOff, Grid2X2, Pause, Play, RotateCcw } from 'lucide-react';
 import type {
+  EyeStyle,
   HookPresetId,
   ParsedPattern,
   RenderMode,
@@ -17,6 +18,8 @@ interface Viewer3DPanelProps {
   totalVisibleRounds: number;
   showEyes: boolean;
   onToggleEyes: () => void;
+  eyeStyle: EyeStyle;
+  onEyeStyleChange: (style: EyeStyle) => void;
   stitchStyle: StitchStyle;
   onStitchStyleChange: (style: StitchStyle) => void;
   renderMode: RenderMode;
@@ -33,6 +36,8 @@ export function Viewer3DPanel({
   totalVisibleRounds,
   showEyes,
   onToggleEyes,
+  eyeStyle,
+  onEyeStyleChange,
   stitchStyle,
   onStitchStyleChange,
   renderMode,
@@ -82,11 +87,21 @@ export function Viewer3DPanel({
       selectedPieceId,
       maxRoundsToShow,
       showEyes,
+      eyeStyle,
       stitchStyle,
       renderMode,
       hookPreset,
     });
-  }, [pattern, selectedPieceId, maxRoundsToShow, showEyes, stitchStyle, renderMode, hookPreset]);
+  }, [
+    pattern,
+    selectedPieceId,
+    maxRoundsToShow,
+    showEyes,
+    eyeStyle,
+    stitchStyle,
+    renderMode,
+    hookPreset,
+  ]);
 
   // Playback timer to watch the amigurumi grow round by round
   useEffect(() => {
@@ -205,6 +220,41 @@ export function Viewer3DPanel({
               )}
               <span>Ojos</span>
             </button>
+
+            {showEyes && (
+              <div
+                className="inline-flex items-center gap-0.5 rounded-xl border border-pastel/90 bg-cream/92 p-0.5 shadow-sm backdrop-blur-sm"
+                role="group"
+                aria-label="Estilo de ojos"
+              >
+                <button
+                  id="eye-style-realista"
+                  type="button"
+                  onClick={() => onEyeStyleChange('realista')}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+                    eyeStyle === 'realista'
+                      ? 'bg-coral text-white shadow-2xs'
+                      : 'text-charcoal/70 hover:bg-pastel-soft'
+                  }`}
+                  title="Ojos de seguridad clásicos brillantes"
+                >
+                  Real
+                </button>
+                <button
+                  id="eye-style-kawaii"
+                  type="button"
+                  onClick={() => onEyeStyleChange('kawaii')}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+                    eyeStyle === 'kawaii'
+                      ? 'bg-coral text-white shadow-2xs'
+                      : 'text-charcoal/70 hover:bg-pastel-soft'
+                  }`}
+                  title="Ojos kawaii grandes con destellos"
+                >
+                  Kawaii
+                </button>
+              </div>
+            )}
 
             <button
               id="reset-camera"

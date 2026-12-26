@@ -21,6 +21,7 @@ export type PieceRole =
   | 'spot'
   | 'tentacle'
   | 'hat'
+  | 'scarf'
   | 'spine'
   | 'other';
 
@@ -58,6 +59,7 @@ export function detectPieceRole(pieceName: string): PieceRole {
   if (/(mejilla|cachete|mancha|lunar|parche|peca)/.test(norm)) return 'spot';
   if (/(tentaculo|pulpo)/.test(norm)) return 'tentacle';
   if (/(sombrero|gorro|corona|mono|lazo|flor|boina)/.test(norm)) return 'hat';
+  if (/(bufanda|chalina|collar|cinturon|cinta|corbatin)/.test(norm)) return 'scarf';
   if (/(espina|cresta|aleta\s+dorsal|pua)/.test(norm)) return 'spine';
   if (/(cuerpo|torso|panza|barriga|calabaza)/.test(norm)) return 'body';
   if (/(cabeza|craneo)/.test(norm)) return 'head';
@@ -121,6 +123,8 @@ function defaultShapeForRole(role: PieceRole): PieceShapeMode {
       return 'oval';
     case 'spot':
       return 'parche';
+    case 'scarf':
+      return 'bufanda';
     default:
       return 'normal';
   }
@@ -220,6 +224,22 @@ export function inferDefaultConnection(
     return parent
       ? mk(parent, 'arriba', 'cosido', 1.0, 0.12, 0, `Apoyado arriba de ${parent.name}`)
       : mk(null, 'arriba', 'cosido', 1.0, 0.12, 0, 'Accesorio superior');
+  }
+
+  if (role === 'scarf') {
+    const parent = body ?? head;
+    return parent
+      ? mk(
+          parent,
+          'cuello',
+          'cosido',
+          0.96,
+          0.1,
+          0,
+          `Rodeando cuello de ${parent.name}`,
+          piece.shapeMode !== 'normal' ? piece.shapeMode : 'bufanda'
+        )
+      : mk(null, 'cuello', 'cosido', 0.96, 0.1, 0, 'Bufanda suelta', 'bufanda');
   }
 
   if (role === 'spine') {
@@ -366,6 +386,7 @@ export const JOIN_TYPE_LABELS: Record<JoinType, string> = {
   aplanado: 'Aplanado',
   continuo: 'Continuo',
   parche: 'Parche',
+  sentado: 'Sentado (adelante)',
 };
 
 export const ATTACH_ZONE_LABELS: Record<AttachZone, string> = {
@@ -377,6 +398,7 @@ export const ATTACH_ZONE_LABELS: Record<AttachZone, string> = {
   'frente-izq': 'Frente izq.',
   'frente-der': 'Frente der.',
   atras: 'Atrás',
+  cuello: 'Cuello / cintura',
 };
 
 export const SHAPE_MODE_LABELS: Record<PieceShapeMode, string> = {
@@ -385,6 +407,7 @@ export const SHAPE_MODE_LABELS: Record<PieceShapeMode, string> = {
   plana: 'Plana (oreja/hoja)',
   oval: 'Oval (hocico)',
   parche: 'Parche (mancha)',
+  bufanda: 'Bufanda / collarín',
 };
 
 export function resolveAssemblyGraph(pattern: ParsedPattern): AssemblyGraph {

@@ -37,15 +37,17 @@ export type StitchBodyType =
 
 export type StitchShaping = 'normal' | 'inc' | 'dec' | 'chain' | 'ring' | 'bobble';
 
+export type EyeStyle = 'realista' | 'kawaii';
+
 export type StitchStyle = 'X' | 'V';
 
 export type RenderMode = 'fabric' | 'connections' | 'topology';
 
 export type LoopMode = 'BOTH' | 'BLO' | 'FLO';
 
-export type PieceShapeMode = 'normal' | 'borde-aplanado' | 'plana' | 'oval' | 'parche';
+export type PieceShapeMode = 'normal' | 'borde-aplanado' | 'plana' | 'oval' | 'parche' | 'bufanda';
 
-export type JoinType = 'incrustado' | 'cosido' | 'aplanado' | 'continuo' | 'parche';
+export type JoinType = 'incrustado' | 'cosido' | 'aplanado' | 'continuo' | 'parche' | 'sentado';
 
 export type AttachZone =
   | 'arriba'
@@ -55,7 +57,8 @@ export type AttachZone =
   | 'frente'
   | 'frente-izq'
   | 'frente-der'
-  | 'atras';
+  | 'atras'
+  | 'cuello';
 
 export interface PieceConnection {
   parentName: string | null;

@@ -38,7 +38,7 @@ function segmentDist(
   return { dist: Math.hypot(px - (ax + vx * t), py - (ay + vy * t)), t };
 }
 
-/** Smooth raised yarn strand profile with subtle helical plies */
+/** Smooth raised yarn strand profile with pronounced helical plies & cotton grain */
 function strandHeight(
   px: number,
   py: number,
@@ -47,17 +47,18 @@ function strandHeight(
   bx: number,
   by: number,
   radius: number,
-  twistFreq = 16
+  twistFreq = 22
 ): number {
   const { dist, t } = segmentDist(px, py, ax, ay, bx, by);
   if (dist >= radius) return 0;
   const q = dist / radius;
   const roundProfile = Math.sqrt(Math.max(0, 1 - q * q));
-  // Subtle helical yarn twist ridge along strand
+  // Pronounced helical cotton yarn twist ridge along strand
   const angle = Math.atan2(by - ay, bx - ax);
   const perp = (px - (ax + (bx - ax) * t)) * -Math.sin(angle) + (py - (ay + (by - ay) * t)) * Math.cos(angle);
-  const twist = 0.08 * Math.sin(t * twistFreq + (perp / radius) * 3.8);
-  return clamp(roundProfile * (0.94 + twist), 0, 1.05);
+  const twist = 0.11 * Math.sin(t * twistFreq + (perp / radius) * 4.2);
+  const grain = woolNoise(px * 240, py * 240) * 0.042;
+  return clamp(roundProfile * (0.95 + twist) + grain * roundProfile, 0, 1.06);
 }
 
 /** Deterministic subtle wool fiber micro-noise */
@@ -67,49 +68,46 @@ function woolNoise(x: number, y: number): number {
 }
 
 function sampleTileHeight(tileIdx: number, u: number, v: number, style: StitchStyle): number {
-  // Bright, plump base cotton depth so valleys feel softly knitted instead of dark waffle holes
-  let h = 0.34;
+  // Deep tactile crevice between stitches and rows like tightly crocheted cotton
+  let h = 0.1;
 
   // Draw top chain V-head shared by pb, pma/pa, and BLO
   const drawTopChain = (yBase: number, r: number) => {
-    h = Math.max(h, strandHeight(u, v, 0.02, yBase, 0.5, yBase + 0.09, r, 14) * 0.94);
-    h = Math.max(h, strandHeight(u, v, 0.5, yBase + 0.09, 0.98, yBase, r, 14) * 0.96);
-    // Subtle tuck loop wrapping center
-    h = Math.max(h, strandHeight(u, v, 0.12, yBase + 0.06, 0.88, yBase + 0.06, r * 0.58, 12) * 0.78);
+    h = Math.max(h, strandHeight(u, v, 0.02, yBase, 0.5, yBase + 0.09, r, 18) * 0.95);
+    h = Math.max(h, strandHeight(u, v, 0.5, yBase + 0.09, 0.98, yBase, r, 18) * 0.97);
+    // Crisp horizontal tuck loop framing stitch top
+    h = Math.max(h, strandHeight(u, v, 0.12, yBase + 0.06, 0.88, yBase + 0.06, r * 0.58, 16) * 0.78);
   };
 
   // Draw core single crochet body (X = Yarn-Under, V = Yarn-Over)
   const drawBody = (yBot: number, yTop: number, r: number) => {
     if (style === 'X') {
       // Back diagonal leg (lower-left to upper-right)
-      const backLeg = strandHeight(u, v, 0.18, yBot, 0.83, yTop, r, 16) * 0.88;
+      const backLeg = strandHeight(u, v, 0.18, yBot, 0.83, yTop, r, 22) * 0.88;
       // Front diagonal leg crossing over (upper-left to lower-right)
-      const frontLeg = strandHeight(u, v, 0.17, yTop, 0.82, yBot, r, 16) * 1.02;
-      // Slight dip under the crossing for realistic yarn tension
+      const frontLeg = strandHeight(u, v, 0.17, yTop, 0.82, yBot, r, 22) * 1.03;
       h = Math.max(h, backLeg);
       if (frontLeg > 0.05) {
-        h = Math.max(h, 0.28 + frontLeg * 0.72);
+        h = Math.max(h, 0.22 + frontLeg * 0.78);
       }
-      // Soft base anchor loop
-      const baseAnchor = strandHeight(u, v, 0.3, yBot - 0.02, 0.7, yBot - 0.02, r * 0.72, 10) * 0.76;
+      const baseAnchor = strandHeight(u, v, 0.28, yBot - 0.02, 0.72, yBot - 0.02, r * 0.72, 14) * 0.76;
       h = Math.max(h, baseAnchor);
     } else {
       // Classic Yarn-Over V stitch: two converging legs meeting at bottom center
-      const leftLeg = strandHeight(u, v, 0.16, yTop, 0.48, yBot, r * 0.98, 15) * 0.97;
-      const rightLeg = strandHeight(u, v, 0.84, yTop, 0.52, yBot, r * 0.98, 15) * 0.99;
-      // Slight inner vertical post tucked behind the V
-      const core = strandHeight(u, v, 0.5, yBot, 0.5, yTop * 0.9, r * 0.82, 13) * 0.62;
+      const leftLeg = strandHeight(u, v, 0.16, yTop, 0.48, yBot, r * 0.98, 22) * 0.98;
+      const rightLeg = strandHeight(u, v, 0.84, yTop, 0.52, yBot, r * 0.98, 22) * 1.0;
+      const core = strandHeight(u, v, 0.5, yBot, 0.5, yTop * 0.9, r * 0.82, 18) * 0.62;
       h = Math.max(h, core, leftLeg, rightLeg);
     }
   };
 
   if (tileIdx === 0) {
-    // Tile 0: pb (plump cotton single crochet X or V)
-    drawBody(0.11, 0.75, 0.245);
-    drawTopChain(0.84, 0.16);
+    // Tile 0: pb (crisp plump cotton single crochet X or V)
+    drawBody(0.11, 0.75, 0.235);
+    drawTopChain(0.85, 0.155);
     // Horizontal connection loops at sides so adjacent stitches interlock cleanly
-    h = Math.max(h, strandHeight(u, v, 0.0, 0.42, 0.22, 0.46, 0.145, 8) * 0.68);
-    h = Math.max(h, strandHeight(u, v, 0.78, 0.46, 1.0, 0.42, 0.145, 8) * 0.68);
+    h = Math.max(h, strandHeight(u, v, 0.0, 0.42, 0.22, 0.46, 0.14, 12) * 0.66);
+    h = Math.max(h, strandHeight(u, v, 0.78, 0.46, 1.0, 0.42, 0.14, 12) * 0.66);
   } else if (tileIdx === 1) {
     // Tile 1: pma / pa (tall twisted vertical post with open valleys)
     h = 0.09; // slightly deeper valley for airy taller stitches
@@ -183,7 +181,7 @@ function buildAtlas(style: StitchStyle): CrochetTextureAtlas {
     return heightField[cy * ATLAS_WIDTH + cx];
   };
 
-  const normalStrength = 2.55;
+  const normalStrength = 3.85;
 
   for (let y = 0; y < ATLAS_HEIGHT; y += 1) {
     for (let x = 0; x < ATLAS_WIDTH; x += 1) {
@@ -191,8 +189,8 @@ function buildAtlas(style: StitchStyle): CrochetTextureAtlas {
       const p4 = idx * 4;
       const h = heightField[idx];
 
-      // Soft ambient occlusion baked into grayscale albedo so cotton reads bright and clean
-      const shade = Math.round(clamp(0.83 + h * 0.18, 0.78, 1.0) * 255);
+      // Rich crevice ambient occlusion baked into grayscale albedo for crisp hand-crocheted definition
+      const shade = Math.round(clamp(0.56 + Math.pow(Math.max(0, h), 0.72) * 0.48, 0.52, 1.04) * 255);
       albedoImg.data[p4] = shade;
       albedoImg.data[p4 + 1] = shade;
       albedoImg.data[p4 + 2] = shade;
@@ -229,8 +227,8 @@ function buildAtlas(style: StitchStyle): CrochetTextureAtlas {
       normalImg.data[p4 + 2] = Math.round((nz * 0.5 + 0.5) * 255);
       normalImg.data[p4 + 3] = 255;
 
-      // Valleys slightly rougher (0.96), raised yarn tops slightly softer (0.82)
-      const rough = Math.round(clamp(0.96 - h * 0.14, 0.82, 0.97) * 255);
+      // Valleys matte-dark (0.98), raised cotton strands soft sheen (0.78)
+      const rough = Math.round(clamp(0.98 - h * 0.2, 0.78, 0.98) * 255);
       roughImg.data[p4] = rough;
       roughImg.data[p4 + 1] = rough;
       roughImg.data[p4 + 2] = rough;

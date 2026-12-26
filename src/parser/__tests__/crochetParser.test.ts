@@ -7,8 +7,8 @@ import {
 import { parseCrochetPattern } from '../crochetParser';
 
 describe('parseCrochetPattern', () => {
-  it('valida correctamente los 5 presets (jirafa, pulpo, bolita, curva, calabaza) sin errores', () => {
-    expect(Object.keys(PATTERN_PRESETS)).toHaveLength(5);
+  it('valida correctamente los 6 presets (jirafa, pinguino, pulpo, bolita, curva, calabaza) sin errores', () => {
+    expect(Object.keys(PATTERN_PRESETS)).toHaveLength(6);
     for (const preset of Object.values(PATTERN_PRESETS)) {
       const parsed = parseCrochetPattern(preset.pattern, DEFAULT_YARN_PALETTE);
       expect(parsed.hasErrors, `Preset ${preset.id} debería ser válido`).toBe(false);
@@ -24,6 +24,19 @@ describe('parseCrochetPattern', () => {
     expect(octopus.pieces.find((p) => p.name === 'TENTACULOS')?.quantity).toBe(8);
     expect(octopus.pieces.find((p) => p.name === 'MEJILLAS')?.quantity).toBe(2);
     expect(octopus.pieces.find((p) => p.name === 'CORONA')?.rounds[1].producedCount).toBe(16);
+
+    const penguin = parseCrochetPattern(PATTERN_PRESETS.pinguino.pattern, DEFAULT_YARN_PALETTE);
+    expect(penguin.pieces.map((p) => p.name)).toEqual([
+      'CUERPO',
+      'CABEZA',
+      'PICO',
+      'ALAS',
+      'PATAS',
+      'MEJILLAS',
+      'BUFANDA',
+    ]);
+    const headR12 = penguin.pieces[1].rounds[11];
+    expect(new Set(headR12.stitches.map((s) => s.colorName)).size).toBe(2);
   });
 
   it('acepta literalmente el patrón de calabaza con emojis, flechas, rangos y prosa en español', () => {

@@ -7,7 +7,7 @@ import {
 } from './data/defaultPattern';
 import { calculateCostBreakdown, DEFAULT_COST_CONFIG } from './engine/costEngine';
 import { normalizeText, parseCrochetPattern } from './parser/crochetParser';
-import type { CostConfig, RenderMode, StitchStyle, YarnColor } from './types/amigurumi';
+import type { CostConfig, EyeStyle, RenderMode, StitchStyle, YarnColor } from './types/amigurumi';
 import { HeaderBar } from './components/HeaderBar';
 import { PatternEditorPanel } from './components/PatternEditorPanel';
 import { Viewer3DPanel } from './components/Viewer3DPanel';
@@ -20,6 +20,7 @@ export function App() {
   const [costConfig, setCostConfig] = useState<CostConfig>(DEFAULT_COST_CONFIG);
   const [selectedPieceId, setSelectedPieceId] = useState<string | 'all'>('all');
   const [showEyes, setShowEyes] = useState<boolean>(true);
+  const [eyeStyle, setEyeStyle] = useState<EyeStyle>('realista');
   const [stitchStyle, setStitchStyle] = useState<StitchStyle>('X');
   const [renderMode, setRenderMode] = useState<RenderMode>('fabric');
 
@@ -101,6 +102,7 @@ export function App() {
     setPatternText(DEFAULT_GIRAFFE_PATTERN);
     setSelectedPieceId('all');
     setShowEyes(true);
+    setEyeStyle('realista');
     setStitchStyle('X');
     setRenderMode('fabric');
     setCostConfig(DEFAULT_COST_CONFIG);
@@ -137,6 +139,8 @@ export function App() {
           totalVisibleRounds={totalVisibleRounds}
           showEyes={showEyes}
           onToggleEyes={() => setShowEyes((v) => !v)}
+          eyeStyle={eyeStyle}
+          onEyeStyleChange={setEyeStyle}
           stitchStyle={stitchStyle}
           onStitchStyleChange={setStitchStyle}
           renderMode={renderMode}

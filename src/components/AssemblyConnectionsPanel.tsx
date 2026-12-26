@@ -33,7 +33,7 @@ interface AssemblyConnectionsPanelProps {
   onRenderModeChange: (mode: RenderMode) => void;
 }
 
-const JOIN_TYPES: JoinType[] = ['incrustado', 'cosido', 'aplanado', 'continuo', 'parche'];
+const JOIN_TYPES: JoinType[] = ['incrustado', 'cosido', 'aplanado', 'continuo', 'parche', 'sentado'];
 const ATTACH_ZONES: AttachZone[] = [
   'arriba',
   'abajo',
@@ -43,6 +43,7 @@ const ATTACH_ZONES: AttachZone[] = [
   'frente-izq',
   'frente-der',
   'atras',
+  'cuello',
 ];
 const SHAPE_MODES: PieceShapeMode[] = [
   'normal',
@@ -50,6 +51,7 @@ const SHAPE_MODES: PieceShapeMode[] = [
   'plana',
   'oval',
   'parche',
+  'bufanda',
 ];
 
 const JOIN_BADGE_STYLES: Record<JoinType, string> = {
@@ -58,6 +60,7 @@ const JOIN_BADGE_STYLES: Record<JoinType, string> = {
   aplanado: 'bg-sky-50 text-sky-800 border-sky-200',
   continuo: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   parche: 'bg-orange-50 text-orange-800 border-orange-200',
+  sentado: 'bg-teal-50 text-teal-800 border-teal-200',
 };
 
 function getDescendants(

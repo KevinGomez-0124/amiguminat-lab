@@ -1,6 +1,6 @@
 import type { YarnColor } from '../types/amigurumi';
 
-export type PatternPresetId = 'jirafa' | 'pulpo' | 'bolita' | 'curva' | 'calabaza';
+export type PatternPresetId = 'jirafa' | 'pinguino' | 'pulpo' | 'bolita' | 'curva' | 'calabaza';
 
 export interface PatternPreset {
   id: PatternPresetId;
@@ -14,9 +14,9 @@ export const DEFAULT_YARN_PALETTE: YarnColor[] = [
   { id: 'cafe', name: 'Café', hex: '#724326' },
   { id: 'blanco', name: 'Blanco', hex: '#F9F4EC' },
   { id: 'rosa-coral', name: 'Rosa Coral', hex: '#F68C84' },
-  { id: 'naranja', name: 'Naranja', hex: '#F2934A' },
+  { id: 'naranja', name: 'Naranja', hex: '#EE8228' },
   { id: 'verde', name: 'Verde', hex: '#5E9E63' },
-  { id: 'negro', name: 'Negro', hex: '#2B2B2B' },
+  { id: 'negro', name: 'Negro', hex: '#1F1F22' },
 ];
 
 export const DEFAULT_GIRAFFE_PATTERN = `# Jirafita AMIGUMINAT — Proporciones reales con cuello incrustado y uniones
@@ -220,12 +220,104 @@ Conectar: CABEZA, arriba, cosido, prof 10%
 1v: am de 12pb (12)
 2v: (1pd, 1dpa, 1picot, 1dpa)×4 (16)`;
 
+export const WINTER_PENGUIN_PATTERN = `# Pingüino Invierno — Tapestry frontal, patas sentadas, bufanda 3D y ojos realistas
+
+CUERPO
+Color: negro
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: (4pb, 1aum)×6 (36)
+7v: (5pb, 1aum)×6 (42)
+8v: (6pb, 1aum)×6 (48)
+9v: 17pb, Cambio de color (blanco), 14pb, Cambio de color (negro), 17pb (48)
+10v-13v: 15pb, Cambio de color (blanco), 18pb, Cambio de color (negro), 15pb (48)
+14v: (6pb, 1dism)×2, Cambio de color (blanco), 6pb, 1dism, 6pb, 1dism, Cambio de color (negro), (6pb, 1dism)×2 (42)
+15v: 14pb, Cambio de color (blanco), 14pb, Cambio de color (negro), 14pb (42)
+16v: (5pb, 1dism)×2, Cambio de color (blanco), 5pb, 1dism, 5pb, 1dism, Cambio de color (negro), (5pb, 1dism)×2 (36)
+17v: 13pb, Cambio de color (blanco), 10pb, Cambio de color (negro), 13pb (36)
+18v: (4pb, 1dism)×2, Cambio de color (blanco), 4pb, 1dism, 4pb, 1dism, Cambio de color (negro), (4pb, 1dism)×2 (30)
+
+CABEZA
+Color: negro
+Conectar: CUERPO, arriba, cosido, prof 18%
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: (4pb, 1aum)×6 (36)
+7v: (5pb, 1aum)×6 (42)
+8v: (6pb, 1aum)×6 (48)
+9v: 16pb, Cambio de color (blanco), 16pb, Cambio de color (negro), 16pb (48)
+10v: 14pb, Cambio de color (blanco), 20pb, Cambio de color (negro), 14pb (48)
+11v: 13pb, Cambio de color (blanco), 22pb, Cambio de color (negro), 13pb (48)
+12v: 14pb, Cambio de color (blanco), 9pb, Cambio de color (negro), 2pb, Cambio de color (blanco), 9pb, Cambio de color (negro), 14pb (48)
+13v: 15pb, Cambio de color (blanco), 7pb, Cambio de color (negro), 4pb, Cambio de color (blanco), 7pb, Cambio de color (negro), 15pb (48)
+14v: 17pb, Cambio de color (blanco), 4pb, Cambio de color (negro), 6pb, Cambio de color (blanco), 4pb, Cambio de color (negro), 17pb (48)
+15v: 48pb (48)
+16v: (6pb, 1dism)×6 (42)
+17v: (5pb, 1dism)×6 (36)
+18v: (4pb, 1dism)×6 (30)
+19v: (3pb, 1dism)×6 (24)
+20v: (2pb, 1dism)×6 (18)
+21v: (1pb, 1dism)×6 (12)
+22v: 6dism (6)
+
+PICO
+Color: naranja
+Forma: oval
+Conectar: CABEZA, frente, cosido, altura 44%, prof 24%
+1v: am de 6pb (6)
+2v: (1pb, 1aum)×3 (9)
+3v: 9pb (9)
+
+ALAS (×2)
+Color: negro
+Forma: borde-aplanado
+Conectar: CUERPO, lados, aplanado, altura 86%, prof 24%, ángulo 26°
+1v: am de 6pb (6)
+2v: (1pb, 1aum)×3 (9)
+3v: (2pb, 1aum)×3 (12)
+4v-8v: 12pb (12)
+9v: (2pb, 1dism)×3 (9)
+
+PATAS (×2)
+Color: naranja
+Forma: plana
+Conectar: CUERPO, abajo, sentado, prof 30%, ángulo 22°
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 3pb, 1bobble, 1pb, 1bobble, 1pb, 1bobble, 4pb (12)
+4v-6v: 12pb (12)
+
+MEJILLAS (×2)
+Color: rosa coral
+Forma: parche
+Conectar: CABEZA, frente, parche, altura 38%
+1v: am de 6pb (6)
+
+BUFANDA
+Color: rojo
+Forma: bufanda
+Conectar: CUERPO, cuello, cosido, altura 96%
+1v: 36cad (36)
+2v: 36pma (36)`;
+
 export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
   jirafa: {
     id: 'jirafa',
     label: 'Jirafita AMIGUMINAT',
     description: 'Jirafa ensamblada de 9 secciones y 17 piezas físicas',
     pattern: DEFAULT_GIRAFFE_PATTERN,
+  },
+  pinguino: {
+    id: 'pinguino',
+    label: 'Pingüino Invierno',
+    description: 'Tapestry blanco integrado, patas sentadas, bufanda 3D y ojos realistas',
+    pattern: WINTER_PENGUIN_PATTERN,
   },
   pulpo: {
     id: 'pulpo',

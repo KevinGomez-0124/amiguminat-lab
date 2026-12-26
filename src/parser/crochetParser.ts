@@ -56,18 +56,18 @@ const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
   cafe: { name: 'Café', hex: '#7B4B2A' },
   marron: { name: 'Marrón', hex: '#7B4B2A' },
   blanco: { name: 'Blanco', hex: '#F9F4EC' },
-  negro: { name: 'Negro', hex: '#2B2B2B' },
+  negro: { name: 'Negro', hex: '#1F1F22' },
   rosa: { name: 'Rosa', hex: '#F68C84' },
   rosado: { name: 'Rosado', hex: '#F68C84' },
   coral: { name: 'Coral', hex: '#F68C84' },
-  rojo: { name: 'Rojo', hex: '#D94F4F' },
+  rojo: { name: 'Rojo', hex: '#BE2E2E' },
   azul: { name: 'Azul', hex: '#4B83C3' },
   celeste: { name: 'Celeste', hex: '#88C9E8' },
   turquesa: { name: 'Turquesa', hex: '#42B3A6' },
   verde: { name: 'Verde', hex: '#63A368' },
   morado: { name: 'Morado', hex: '#8C6BB1' },
   lila: { name: 'Lila', hex: '#BBA2D8' },
-  naranja: { name: 'Naranja', hex: '#F2934A' },
+  naranja: { name: 'Naranja', hex: '#EE8228' },
   gris: { name: 'Gris', hex: '#8F969C' },
   beige: { name: 'Beige', hex: '#DEC7A4' },
   crema: { name: 'Crema', hex: '#F5EAD6' },
@@ -231,6 +231,15 @@ function matchShapeDirective(line: string): PieceShapeMode | null {
   }
   if (val === 'oval' || val === 'ovalada' || val === 'hocico') return 'oval';
   if (val === 'parche' || val === 'disco' || val === 'mancha') return 'parche';
+  if (
+    val === 'bufanda' ||
+    val === 'chalina' ||
+    val === 'collar' ||
+    val === 'cinta' ||
+    val === 'faja'
+  ) {
+    return 'bufanda';
+  }
   return null;
 }
 
@@ -299,6 +308,8 @@ function matchConnectDirective(line: string): PieceConnection | null {
       zone = 'frente';
     } else if (/^(?:atras|espalda|trasera|posterior)$/.test(token)) {
       zone = 'atras';
+    } else if (/^(?:cuello|cintura|alrededor|collar)$/.test(token)) {
+      zone = 'cuello';
     }
 
     // Join types
@@ -312,6 +323,8 @@ function matchConnectDirective(line: string): PieceConnection | null {
       joinType = 'continuo';
     } else if (/^(?:parche|superficie|aplique)$/.test(token)) {
       joinType = 'parche';
+    } else if (/^(?:sentad[ao]|horizontal|apoyad[ao])$/.test(token)) {
+      joinType = 'sentado';
     }
   }
 

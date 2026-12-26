@@ -10,7 +10,14 @@ interface HeaderBarProps {
   onResetGiraffe: () => void;
 }
 
-const PRESET_LIST: PatternPresetId[] = ['jirafa', 'pulpo', 'calabaza', 'bolita', 'curva'];
+const PRESET_LIST: PatternPresetId[] = [
+  'jirafa',
+  'pinguino',
+  'pulpo',
+  'calabaza',
+  'bolita',
+  'curva',
+];
 
 export function HeaderBar({
   pattern,
@@ -264,22 +271,23 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                   Conexiones y forma 3D (Ensamble)
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
-{`Forma: borde-aplanado   # normal | borde-aplanado | plana | oval | parche
+{`Forma: borde-aplanado   # normal | borde-aplanado | plana | oval | parche | bufanda
 Conectar: CUERPO, arriba, incrustado, prof 78%
-Conectar: CABEZA, abajo, cosido, prof 18%, ángulo 48°
+Conectar: CUERPO, abajo, sentado, prof 30%, ángulo 24°
+Conectar: CUERPO, cuello, cosido, altura 96%
 Conectar: CABEZA, frente, parche, altura 28%`}
                 </pre>
               </section>
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Cambios de color y hebra parcial
+                  Cambios de color (tapestry) y hebra parcial
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
-{`Color: café
+{`Color: negro
 Cambio de color (amarillo)
 5v: 6pb BLO, 6pb FLO (12)
-6v: 6pb, Cambio de color (blanco), 6pb (12)`}
+6v: 16pb, Cambio de color (blanco), 16pb, Cambio de color (negro), 16pb (48)`}
                 </pre>
               </section>
             </div>

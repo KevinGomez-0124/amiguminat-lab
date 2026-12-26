@@ -16,8 +16,8 @@ export interface StitchStyleParams {
 }
 
 export const STITCH_STYLE_PARAMS: Record<StitchStyle, StitchStyleParams> = {
-  X: { style: 'X', stitchWidth: 0.36, pbHeight: 0.4 },
-  V: { style: 'V', stitchWidth: 0.37, pbHeight: 0.43 },
+  X: { style: 'X', stitchWidth: 0.35, pbHeight: 0.4 },
+  V: { style: 'V', stitchWidth: 0.36, pbHeight: 0.43 },
 };
 
 const BODY_HEIGHT_MULT: Record<StitchBodyType, number> = {
@@ -87,6 +87,7 @@ export interface SolvedPiece {
   maxY: number;
   height: number;
   torsoHeight: number;
+  headRegion: { startY: number; endY: number; maxRadius: number } | null;
   maxRadius: number;
   centroidX: number;
   centroidZ: number;
@@ -247,6 +248,7 @@ export function solveCrochetPiece(
       maxY: 0,
       height: 0,
       torsoHeight: 0,
+      headRegion: null,
       maxRadius: 0,
       centroidX: 0,
       centroidZ: 0,
@@ -254,8 +256,9 @@ export function solveCrochetPiece(
     };
   }
 
-  // Allocate node indices
-  const hasBottomCap = true;
+  // Allocate node indices (wide chain starts like 18cad stay hollow/open)
+  const hasBottomCap =
+    visibleRounds[0].isMagicRing || visibleRounds[0].producedCount <= 12;
   let nextNode = 0;
   const bottomCapNode = hasBottomCap ? nextNode++ : -1;
 
@@ -332,7 +335,8 @@ export function solveCrochetPiece(
     if (r === 0) {
       ringY[0] = 0;
       for (let j = 0; j < count; j += 1) {
-        const theta = (j / count) * Math.PI * 2;
+        // j=0 sits at back (-Z) hiding seam; j=count/2 sits dead-center front (+Z) for tapestry
+        const theta = -Math.PI / 2 + (j / count) * Math.PI * 2;
         ringAngles[0][j] = theta;
         const idx = ring.nodeStart + j;
         positions[idx * 3] = Math.cos(theta) * radius;
@@ -383,14 +387,16 @@ export function solveCrochetPiece(
       }
     }
 
-    // Inherit smooth circular angles and ensure monotonic ordering with minimal twist
+    // Inherit smooth circular angles and subtract circular mean drift so tapestry stays dead-center (+Z)
     const prevAngles = ringAngles[r - 1];
     let shiftSumX = 0;
     let shiftSumZ = 0;
+    let driftSin = 0;
+    let driftCos = 0;
 
     for (let j = 0; j < count; j += 1) {
       const pNodes = stitchParentNodeList[ring.nodeStart + j];
-      let baseAngle = (j / count) * Math.PI * 2;
+      let baseAngle = -Math.PI / 2 + (j / count) * Math.PI * 2;
       if (hasReliableParents && pNodes.length > 0) {
         const localP = pNodes.map((n) => n - prevRing.nodeStart);
         baseAngle = averageAngle(localP.map((p) => prevAngles[p]));
@@ -404,6 +410,15 @@ export function solveCrochetPiece(
           }
         }
       }
+      ringAngles[r][j] = baseAngle;
+      const targetAngle = -Math.PI / 2 + (j / count) * Math.PI * 2;
+      driftSin += Math.sin(baseAngle - targetAngle);
+      driftCos += Math.cos(baseAngle - targetAngle);
+    }
+
+    const meanDrift = Math.atan2(driftSin, driftCos);
+    for (let j = 0; j < count; j += 1) {
+      const baseAngle = ringAngles[r][j] - meanDrift;
       ringAngles[r][j] = baseAngle;
 
       // Subtle symmetry break from local increases/decreases and taller stitches
@@ -501,7 +516,7 @@ export function solveCrochetPiece(
       const wA = getStitchWidth(stitches[j], params);
       const wB = getStitchWidth(stitches[nextJ], params);
       const rest = (wA + wB) * 0.5;
-      constraints.push({ a, b, rest, stiffness: 0.85, kind: 'horizontal' });
+      constraints.push({ a, b, rest, stiffness: 0.96, kind: 'horizontal' });
       visualEdges.push({ a, b, rest, kind: 'horizontal', strain: 1 });
     }
 
@@ -548,14 +563,14 @@ export function solveCrochetPiece(
           buildFallbackUnit(prevRing.round);
         const hPrev = getStitchHeight(prevUnit, params);
 
-        let hingeRest = (hRest + hPrev) * 0.96;
-        let hingeStiff = 0.14;
+        let hingeRest = (hRest + hPrev) * 0.995;
+        let hingeStiff = 0.18;
         if (unit.loopMode === 'BLO') {
           // Right-angle corner: hypotenuse of perpendicular stitch legs
           hingeRest = Math.hypot(hRest, hPrev) * 0.88;
-          hingeStiff = 0.48;
+          hingeStiff = 0.52;
         } else if (unit.loopMode === 'FLO') {
-          hingeRest = (hRest + hPrev) * 1.05;
+          hingeRest = (hRest + hPrev) * 1.06;
           hingeStiff = 0.28;
         }
         constraints.push({ a: nodeIdx, b: gpNode, rest: hingeRest, stiffness: hingeStiff });
@@ -582,7 +597,7 @@ export function solveCrochetPiece(
   const pressureIters = 36;
   const subIters = 2;
   const isClosedLike = hasTopCap || (rings.length >= 4 && rings[rings.length - 1].count <= 12);
-  const basePressure = (isClosedLike ? 0.065 : 0.025) * params.stitchWidth;
+  const basePressure = (isClosedLike ? 0.056 : 0.022) * params.stitchWidth;
 
   for (let iter = 0; iter < totalIters; iter += 1) {
     // Stuffing pressure pushing outward along smooth normals (decays to 0 in last 14 iters)
@@ -761,11 +776,12 @@ export function solveCrochetPiece(
         const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
         if (r > parcheMaxR) parcheMaxR = r;
       }
+      // Single-round blush/cheek patches sit ultra-flush; multi-round spots curve softly (0.08)
+      const curveDepth = rings.length <= 1 ? 0.035 : 0.08;
       for (let i = 0; i < nodeCount; i += 1) {
         const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
         const rn = r / parcheMaxR;
-        // Center (bottomCap) stays outermost at y = 0; rim curves back +0.08 to hug convex torso/head
-        positions[i * 3 + 1] = 0.08 * rn * rn;
+        positions[i * 3 + 1] = curveDepth * rn * rn;
       }
     }
   }
@@ -785,19 +801,6 @@ export function solveCrochetPiece(
   maxY -= minY;
   minY = 0;
 
-  const height = Math.max(0, maxY - minY);
-  let torsoHeight = height;
-  const neckInfo = detectNeckTubeInfo(_piece);
-  if (neckInfo.hasNeckTube && neckInfo.neckStartRoundIndex > 0) {
-    const shoulderRingIdx = Math.min(rings.length - 1, neckInfo.neckStartRoundIndex - 1);
-    const shoulderRing = rings[shoulderRingIdx];
-    let sumY = 0;
-    for (let j = 0; j < shoulderRing.count; j += 1) {
-      sumY += positions[(shoulderRing.nodeStart + j) * 3 + 1];
-    }
-    torsoHeight = sumY / shoulderRing.count;
-  }
-
   // Compute centroid and max radius around centroid
   let sumX = 0;
   let sumZ = 0;
@@ -812,6 +815,69 @@ export function solveCrochetPiece(
   for (let i = 0; i < nodeCount; i += 1) {
     const rad = Math.hypot(positions[i * 3] - centroidX, positions[i * 3 + 2] - centroidZ);
     if (rad > maxRadius) maxRadius = rad;
+  }
+
+  const height = Math.max(0, maxY - minY);
+  let torsoHeight = height;
+  let headRegion: { startY: number; endY: number; maxRadius: number } | null = null;
+  const neckInfo = detectNeckTubeInfo(_piece);
+  if (neckInfo.hasNeckTube && neckInfo.neckStartRoundIndex > 0) {
+    const shoulderRingIdx = Math.min(rings.length - 1, neckInfo.neckStartRoundIndex - 1);
+    const shoulderRing = rings[shoulderRingIdx];
+    let sumY = 0;
+    for (let j = 0; j < shoulderRing.count; j += 1) {
+      sumY += positions[(shoulderRing.nodeStart + j) * 3 + 1];
+    }
+    torsoHeight = sumY / shoulderRing.count;
+  } else if (rings.length >= 12) {
+    // Generic 1-piece body+head waist detection (lower peak -> constriction -> upper peak)
+    const lowerLimit = Math.floor(rings.length * 0.6);
+    let r1 = 0;
+    let peak1 = 0;
+    for (let r = 0; r < lowerLimit; r += 1) {
+      if (rings[r].count > peak1) {
+        peak1 = rings[r].count;
+        r1 = r;
+      }
+    }
+    if (peak1 >= 18) {
+      let rW = -1;
+      let waistCount = peak1;
+      for (let r = r1 + 1; r < rings.length - 2; r += 1) {
+        if (rings[r].count <= peak1 * 0.78 && rings[r].count < waistCount) {
+          waistCount = rings[r].count;
+          rW = r;
+        }
+      }
+      if (rW > r1) {
+        let peak2 = waistCount;
+        for (let r = rW + 1; r < rings.length; r += 1) {
+          if (rings[r].count > peak2) peak2 = rings[r].count;
+        }
+        if (peak2 >= waistCount * 1.15) {
+          const waistRing = rings[rW];
+          let sumY = 0;
+          for (let j = 0; j < waistRing.count; j += 1) {
+            sumY += positions[(waistRing.nodeStart + j) * 3 + 1];
+          }
+          const waistY = sumY / waistRing.count;
+          let headMaxR = 0.25;
+          for (let r = rW; r < rings.length; r += 1) {
+            const rr = rings[r];
+            for (let j = 0; j < rr.count; j += 1) {
+              const idx = rr.nodeStart + j;
+              const rad = Math.hypot(
+                positions[idx * 3] - centroidX,
+                positions[idx * 3 + 2] - centroidZ
+              );
+              if (rad > headMaxR) headMaxR = rad;
+            }
+          }
+          torsoHeight = waistY;
+          headRegion = { startY: waistY, endY: height, maxRadius: headMaxR };
+        }
+      }
+    }
   }
 
   // Final smooth normals
@@ -859,6 +925,7 @@ export function solveCrochetPiece(
     maxY,
     height,
     torsoHeight,
+    headRegion,
     maxRadius,
     centroidX,
     centroidZ,
