@@ -6,6 +6,7 @@ import type {
   HookPresetId,
   ParsedPattern,
   PatternLevel,
+  YarnFiberId,
 } from '../types/amigurumi';
 import {
   buildWhatsAppSummary,
@@ -13,15 +14,18 @@ import {
   formatHours,
   HOOK_PRESETS,
   PATTERN_LEVELS,
+  YARN_FIBERS,
 } from '../engine/costEngine';
 
 interface CostEnginePanelProps {
   pattern: ParsedPattern;
   config: CostConfig;
   breakdown: CostBreakdown;
+  estimatedHeightCm: number;
   onConfigChange: <K extends keyof CostConfig>(key: K, value: CostConfig[K]) => void;
 }
 
+const FIBER_LIST: YarnFiberId[] = ['algodon', 'chenille', 'macrame', 'acrilico'];
 const HOOK_LIST: HookPresetId[] = ['2.5mm', '3.0mm', '4.0mm'];
 const LEVEL_LIST: PatternLevel[] = [1, 2, 3];
 
@@ -29,12 +33,13 @@ export function CostEnginePanel({
   pattern,
   config,
   breakdown,
+  estimatedHeightCm,
   onConfigChange,
 }: CostEnginePanelProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopyWhatsApp = async () => {
-    const summary = buildWhatsAppSummary(pattern, breakdown, config);
+    const summary = buildWhatsAppSummary(pattern, breakdown, config, estimatedHeightCm);
     try {
       await navigator.clipboard.writeText(summary);
     } catch {
@@ -52,6 +57,7 @@ export function CostEnginePanel({
   };
 
   const activePreset = HOOK_PRESETS[config.hookPreset];
+  const activeFiber = YARN_FIBERS[config.yarnFiber ?? 'algodon'] ?? YARN_FIBERS.algodon;
 
   return (
     <aside
@@ -73,6 +79,40 @@ export function CostEnginePanel({
 
       {/* Scrollable body */}
       <div className="soft-scroll flex-1 space-y-3.5 overflow-y-auto p-3.5">
+        {/* Yarn Fiber selector */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11px] font-extrabold uppercase tracking-wide text-charcoal/60">
+              Tipo de hilo / fibra
+            </span>
+            <span className="truncate pl-2 text-[10px] font-bold text-coral-dark">
+              {activeFiber.description}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {FIBER_LIST.map((fiberId) => {
+              const fiber = YARN_FIBERS[fiberId];
+              const active = (config.yarnFiber ?? 'algodon') === fiberId;
+              return (
+                <button
+                  key={fiberId}
+                  id={`fiber-${fiberId}`}
+                  type="button"
+                  onClick={() => onConfigChange('yarnFiber', fiberId)}
+                  className={`rounded-xl border px-1.5 py-1.5 text-center text-[11px] leading-tight transition ${
+                    active
+                      ? 'border-coral bg-coral text-white font-extrabold shadow-xs'
+                      : 'border-pastel bg-pastel-soft/50 font-semibold text-charcoal/75 hover:border-coral/50'
+                  }`}
+                  title={fiber.description}
+                >
+                  {fiber.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Hook / Yarn thickness selector */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">
@@ -80,7 +120,8 @@ export function CostEnginePanel({
               Grosor / aguja
             </span>
             <span className="text-[10px] font-bold text-coral-dark">
-              {activePreset.gramsPerStitch} g/pt · +{config.wastePercent}% merma
+              {(activePreset.gramsPerStitch * activeFiber.gramsMultiplier).toFixed(3)} g/pt · +
+              {config.wastePercent}% merma
             </span>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -101,7 +142,7 @@ export function CostEnginePanel({
                 >
                   <div className="text-[11px] leading-tight">{preset.label}</div>
                   <div className="mt-0.5 font-mono text-[10px] opacity-75">
-                    {preset.gramsPerStitch} g
+                    {(preset.gramsPerStitch * activeFiber.gramsMultiplier).toFixed(3)} g
                   </div>
                 </button>
               );
@@ -110,22 +151,28 @@ export function CostEnginePanel({
         </div>
 
         {/* Quick stats */}
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-2 text-center">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-1.5 text-center">
             <div className="text-[10px] font-bold uppercase text-charcoal/55">Puntos</div>
-            <div id="metric-total-stitches" className="font-display text-base font-bold text-charcoal">
+            <div id="metric-total-stitches" className="font-display text-sm font-bold text-charcoal">
               {breakdown.totalStitches.toLocaleString('es-CO')}
             </div>
           </div>
-          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-2 text-center">
+          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-1.5 text-center">
             <div className="text-[10px] font-bold uppercase text-charcoal/55">
               Lana (+{config.wastePercent}%)
             </div>
-            <div id="metric-total-grams" className="font-display text-base font-bold text-charcoal">
+            <div id="metric-total-grams" className="font-display text-sm font-bold text-charcoal">
               {breakdown.totalGramsWithWaste.toFixed(1)} g
             </div>
           </div>
-          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-2 text-center">
+          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-1.5 text-center">
+            <div className="text-[10px] font-bold uppercase text-charcoal/55">Altura est.</div>
+            <div id="metric-height-cm" className="font-display text-sm font-bold text-coral-dark">
+              {estimatedHeightCm > 0 ? `~${estimatedHeightCm.toFixed(1)} cm` : '—'}
+            </div>
+          </div>
+          <div className="rounded-xl border border-pastel bg-pastel-soft/60 px-2.5 py-1.5 text-center">
             <div className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase text-charcoal/55">
               <Clock className="h-2.5 w-2.5" />
               Tiempo

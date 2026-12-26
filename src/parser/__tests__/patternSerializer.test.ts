@@ -69,4 +69,56 @@ Color: negro
     expect(colors.slice(4, 8).every((c) => c === 'Blanco')).toBe(true);
     expect(colors.slice(8, 12).every((c) => c === 'Negro')).toBe(true);
   });
+
+  it('preserva Sentido, Ojos, Nariz y nuevas Forma (filas, corona-floral, peluca, gafas) en round-trip', () => {
+    const src = `CABEZA
+Color: piel
+Sentido: horizontal
+Ojos: 10v-11v
+Nariz: 3v-4v, negro
+1v: am de 6pb (6)
+2v: 6pb (6)
+
+OREJA
+Color: café
+Forma: filas
+Sentido: arriba-abajo
+1v: am de 6pb (6)
+
+PETALOS (×12)
+Color: amarillo
+Forma: corona-floral
+1v: 12pb (12)
+
+PELUCA
+Color: blanco
+Forma: peluca
+1v: am de 6pb (6)
+
+GAFAS
+Color: negro
+Forma: gafas
+1v: am de 6pb (6)`;
+    const visual = parseToVisualModel(src, DEFAULT_YARN_PALETTE);
+    const serialized = serializeVisualModel(visual);
+    const reparsed = parseCrochetPattern(serialized, DEFAULT_YARN_PALETTE);
+
+    expect(serialized).toContain('Sentido: horizontal');
+    expect(serialized).toContain('Ojos: 10v-11v');
+    expect(serialized).toContain('Nariz: 3v-4v');
+    expect(serialized).toContain('Forma: filas');
+    expect(serialized).toContain('Sentido: arriba-abajo');
+    expect(serialized).toContain('Forma: corona-floral');
+    expect(serialized).toContain('Forma: peluca');
+    expect(serialized).toContain('Forma: gafas');
+
+    expect(reparsed.pieces[0].orientation).toBe('horizontal');
+    expect(reparsed.pieces[0].eyeRowRange).toEqual([10, 11]);
+    expect(reparsed.pieces[0].noseRowRange).toEqual([3, 4]);
+    expect(reparsed.pieces[1].shapeMode).toBe('filas');
+    expect(reparsed.pieces[1].orientation).toBe('arriba-abajo');
+    expect(reparsed.pieces[2].shapeMode).toBe('corona-floral');
+    expect(reparsed.pieces[3].shapeMode).toBe('peluca');
+    expect(reparsed.pieces[4].shapeMode).toBe('gafas');
+  });
 });

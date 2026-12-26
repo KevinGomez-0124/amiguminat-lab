@@ -114,4 +114,49 @@ Color: rojo
     expect(scarf?.shapeMode).toBe('bufanda');
     expect(scarf?.parentName).toBe('CUERPO');
   });
+
+  it('infiere roles peluca, gafas, pétalos y hojas sobre tallo sin cuerpo', () => {
+    const pattern = `TALLO
+Color: verde
+1v: am de 6pb (6)
+
+CABEZA
+Color: piel
+Conectar: TALLO, arriba, incrustado
+1v: am de 6pb (6)
+
+PELUCA
+Color: blanco
+1v: am de 6pb (6)
+
+GAFAS
+Color: negro
+1v: am de 6pb (6)
+
+PETALOS CHICOS (×15)
+Color: amarillo
+1v: 15pb (15)
+
+HOJAS (×2)
+Color: verde
+1v: am de 6pb (6)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    const graph = resolveAssemblyGraph(parsed);
+
+    const hair = graph.nodes.find((n) => n.role === 'hair');
+    expect(hair?.shapeMode).toBe('peluca');
+    expect(hair?.parentName).toBe('CABEZA');
+
+    const glasses = graph.nodes.find((n) => n.role === 'glasses');
+    expect(glasses?.shapeMode).toBe('gafas');
+    expect(glasses?.parentName).toBe('CABEZA');
+
+    const petals = graph.nodes.find((n) => n.role === 'petal');
+    expect(petals?.shapeMode).toBe('corona-floral');
+    expect(petals?.parentName).toBe('CABEZA');
+
+    const leaves = graph.nodes.find((n) => n.role === 'leaf');
+    expect(leaves?.shapeMode).toBe('hoja');
+    expect(leaves?.parentName).toBe('TALLO');
+  });
 });

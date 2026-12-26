@@ -222,7 +222,7 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                     <strong className="font-mono">aum3 / w</strong> — Aumento triple (1→3)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">dism / dis / dec</strong> — Disminución (2→1)
+                    <strong className="font-mono">dism / dis / dim / dec</strong> — Disminución (2→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">dism3 / m</strong> — Disminución triple (3→1)
@@ -240,7 +240,7 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                     <strong className="font-mono">pd / sl st / cad</strong> — Deslizado / Cadena
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">bobble / piña</strong> — Palomita / bulto 3D
+                    <strong className="font-mono">bobble / pbo / piña</strong> — Palomita / bulto 3D
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">puff / garbanzo</strong> — Puff suave 3D
@@ -252,7 +252,7 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                     <strong className="font-mono">cangrejo</strong> — Borde en punto cangrejo
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">picot</strong> — Piquito decorativo (0→1)
+                    <strong className="font-mono">picot / ptpicot</strong> — Piquito decorativo (0→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">abanico / concha</strong> — 5 pa en 1 pt (1→5)
@@ -264,19 +264,30 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                     <strong className="font-mono">BLO / FLO / ambas</strong> — Hebras y quiebre
                   </div>
                 </div>
+                <p className="mt-1.5 text-[11px] text-charcoal/70">
+                  También acepta rondas como <code className="rounded bg-pastel-soft px-1 font-mono">carr 4:</code>,
+                  filas giradas (<code className="rounded bg-pastel-soft px-1 font-mono">1 cad, gire</code>) y aumentos
+                  mixtos en el mismo punto como <code className="rounded bg-pastel-soft px-1 font-mono">[1pb, 1pbo]</code>.
+                </p>
               </section>
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
-                  Conexiones y forma 3D (Ensamble)
+                  Conexiones, orientación y forma 3D (Ensamble)
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
-{`Forma: borde-aplanado   # normal | borde-aplanado | plana | oval | parche | bufanda
+{`Sentido: horizontal     # abajo-arriba | arriba-abajo | horizontal
+Forma: borde-aplanado   # normal | borde-aplanado | plana | filas | hoja | corona-floral | peluca | gafas | oval | parche | bufanda
+Ojos: 10v-11v           # fija ubicación de ojos de seguridad
+Nariz: 3v-4v, negro     # añade nariz de seguridad en esa vuelta
 Conectar: CUERPO, arriba, incrustado, prof 78%
-Conectar: CUERPO, abajo, sentado, prof 30%, ángulo 24°
-Conectar: CUERPO, cuello, cosido, altura 96%
-Conectar: CABEZA, frente, parche, altura 28%`}
+Conectar: CUERPO, frente-abajo, sentado, prof 20%
+Conectar: CABEZA, lado-izq, cosido, altura 50%`}
                 </pre>
+                <p className="mt-1.5 text-[11px] text-charcoal/70">
+                  Cambia el <strong>Tipo de hilo / fibra</strong> (Algodón, Chenille, Macramé, Acrílico) en el panel derecho
+                  para actualizar la textura 3D, el grosor de aguja recomendado, la altura estimada y el costeo.
+                </p>
               </section>
 
               <section>

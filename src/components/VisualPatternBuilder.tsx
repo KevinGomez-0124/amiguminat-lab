@@ -300,6 +300,7 @@ export function VisualPatternBuilder({
       quantity: tpl.quantity,
       ribsCount: tpl.ribs,
       shapeMode: 'normal',
+      orientation: 'abajo-arriba',
       connection: null,
       baseColorName: foundColor.name,
       baseColorHex: foundColor.hex,

@@ -336,4 +336,103 @@ Color: blanco
     expect(aliasTypes).toContain('puff');
     expect(aliasTypes).toContain('bobble');
   });
+
+  it('soporta colores de varias palabras, piel y tonos gris claro/oscuro distintos', () => {
+    const pattern = `CUERPO
+Color: gris claro
+1v: am de 6pb (6)
+2v: 3pb, Cambio de color (gris oscuro), 3pb (6)
+
+CABEZA
+Color: piel
+1v: am de 6pb (6)
+
+HOJAS
+Color: verde hoja
+1v: am de 6pb (6)
+
+PETALOS
+Color: amarillo oro
+1v: am de 6pb (6)
+
+PANTALON
+Color: azul oscuro
+1v: am de 6pb (6)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const lightGray = parsed.pieces[0].rounds[1].stitches[0].colorHex;
+    const darkGray = parsed.pieces[0].rounds[1].stitches[5].colorHex;
+    expect(lightGray).not.toBe(darkGray);
+    expect(parsed.pieces[1].rounds[0].colorHex).not.toBe(lightGray);
+    expect(parsed.pieces[2].rounds[0].colorHex).not.toBe(parsed.pieces[3].rounds[0].colorHex);
+    expect(parsed.pieces[4].rounds[0].colorHex).not.toBe(darkGray);
+  });
+
+  it('parsea Sentido, Ojos, Nariz (explícitos y en prosa) y Conectar con prefijos y nuevas zonas', () => {
+    const pattern = `CABEZA
+Sentido: horizontal
+Ojos: 10v-11v
+Nariz: 3v-4v, negro
+1v: am de 6pb (6)
+2v: 6pb (6)
+
+CUERPO
+Sentido: arriba-abajo
+Poner los ojos entre las vueltas 5 y 6
+Nariz de seguridad entre las vueltas 2 y 3
+1v: am de 6pb (6)
+
+PATA
+Conectar: CABEZA, zona: frente-abajo, tipo: sentado
+1v: am de 6pb (6)
+
+BRAZO IZQ
+Conectar: CUERPO, zona: lado-izq, tipo: cosido
+1v: am de 6pb (6)
+
+BRAZO DER
+Conectar: CUERPO, zona: lado-der, tipo: cosido
+1v: am de 6pb (6)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+
+    const head = parsed.pieces[0];
+    expect(head.orientation).toBe('horizontal');
+    expect(head.eyeRowRange).toEqual([10, 11]);
+    expect(head.noseRowRange).toEqual([3, 4]);
+    expect(head.noseColorHex).toBeTruthy();
+
+    const body = parsed.pieces[1];
+    expect(body.orientation).toBe('arriba-abajo');
+    expect(body.eyeRowRange).toEqual([5, 6]);
+    expect(body.noseRowRange).toEqual([2, 3]);
+
+    expect(parsed.pieces[2].connection?.zone).toBe('frente-abajo');
+    expect(parsed.pieces[2].connection?.joinType).toBe('sentado');
+    expect(parsed.pieces[3].connection?.zone).toBe('lado-izq');
+    expect(parsed.pieces[4].connection?.zone).toBe('lado-der');
+  });
+
+  it('soporta carr, dim, pbo, ptpicot, aumentos mixtos [1pb, 1pbo] y filas giradas (1 cad y gire)', () => {
+    const pattern = `OREJA
+carr 1: am de 6pb (6)
+carr 2: [1pb, 1pbo], 3pb, 1dim, 1ptpicot (7)
+carr 3: ([1pb, 1pbo])×3, 4pb, 1 cad y gire (10)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+
+    const ear = parsed.pieces[0];
+    expect(ear.shapeMode).toBe('filas');
+
+    const r2 = ear.rounds[1];
+    expect(r2.consumedCount).toBe(6);
+    expect(r2.producedCount).toBe(7);
+    expect(r2.stitches.some((s) => s.bodyType === 'bobble')).toBe(true);
+    expect(r2.stitches.some((s) => s.bodyType === 'picot')).toBe(true);
+
+    const r3 = ear.rounds[2];
+    expect(r3.consumedCount).toBe(7);
+    expect(r3.producedCount).toBe(10);
+    expect(r3.stitches.filter((s) => s.bodyType === 'bobble')).toHaveLength(3);
+  });
 });

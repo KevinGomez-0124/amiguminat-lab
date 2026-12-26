@@ -7,6 +7,7 @@ import type {
   ParsedPiece,
   ParsedRound,
   PieceConnection,
+  PieceOrientation,
   PieceShapeMode,
   StitchBodyType,
   StitchShaping,
@@ -52,6 +53,32 @@ const STITCH_SPECS: Record<
 };
 
 const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
+  'gris claro': { name: 'Gris claro', hex: '#C6C8CC' },
+  'gris oscuro': { name: 'Gris oscuro', hex: '#5E636A' },
+  'azul oscuro': { name: 'Azul oscuro', hex: '#1F3557' },
+  'azul marino': { name: 'Azul marino', hex: '#1F3557' },
+  'azul claro': { name: 'Azul claro', hex: '#82BCE5' },
+  'verde hoja': { name: 'Verde hoja', hex: '#4F8F45' },
+  'verde oscuro': { name: 'Verde oscuro', hex: '#2E5E35' },
+  'verde claro': { name: 'Verde claro', hex: '#95D5B2' },
+  'verde menta': { name: 'Verde menta', hex: '#95D5B2' },
+  'amarillo oro': { name: 'Amarillo oro', hex: '#E5A924' },
+  'amarillo claro': { name: 'Amarillo claro', hex: '#FDE68A' },
+  'cafe oscuro': { name: 'Café oscuro', hex: '#4A2C1A' },
+  'cafe claro': { name: 'Café claro', hex: '#A6754B' },
+  'rosa palo': { name: 'Rosa palo', hex: '#DFA3A0' },
+  mostaza: { name: 'Mostaza', hex: '#E5A924' },
+  piel: { name: 'Piel', hex: '#F2C7A5' },
+  carne: { name: 'Carne', hex: '#F2C7A5' },
+  durazno: { name: 'Durazno', hex: '#F4B99B' },
+  melocoton: { name: 'Melocotón', hex: '#F4B99B' },
+  canela: { name: 'Canela', hex: '#B56B3A' },
+  caramelo: { name: 'Caramelo', hex: '#B56B3A' },
+  chocolate: { name: 'Chocolate', hex: '#4A2C1A' },
+  arena: { name: 'Arena', hex: '#D9C09B' },
+  fucsia: { name: 'Fucsia', hex: '#D83A7E' },
+  vinotinto: { name: 'Vinotinto', hex: '#7A2034' },
+  vino: { name: 'Vino', hex: '#7A2034' },
   amarillo: { name: 'Amarillo', hex: '#F5C842' },
   cafe: { name: 'Café', hex: '#7B4B2A' },
   marron: { name: 'Marrón', hex: '#7B4B2A' },
@@ -72,6 +99,8 @@ const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
   beige: { name: 'Beige', hex: '#DEC7A4' },
   crema: { name: 'Crema', hex: '#F5EAD6' },
 };
+
+const FALLBACK_COLOR_KEYS_DESC = Object.keys(FALLBACK_COLORS).sort((a, b) => b.length - a.length);
 
 export function normalizeText(value: string): string {
   return value
@@ -111,35 +140,37 @@ function deterministicHex(seed: string): string {
 
 export function resolveColor(rawName: string, palette: YarnColor[]): { name: string; hex: string } {
   const cleaned = rawName.trim().replace(/[.:;,]+$/, '').trim();
-  const query = normalizeText(cleaned);
+  const query = normalizeText(cleaned).replace(/\s+/g, ' ');
   if (!query) {
     const first = palette[0] ?? { name: 'Amarillo', hex: '#F5C842' };
     return { name: first.name, hex: first.hex };
   }
 
-  // Exact normalized match in editable palette
+  // 1. Exact normalized match in editable palette
   const exact = palette.find((c) => normalizeText(c.name) === query || normalizeText(c.id) === query);
   if (exact) {
     return { name: exact.name, hex: exact.hex };
   }
 
-  // Partial match in palette
+  // 2. Exact match in Spanish color dictionary (preserves multi-word shades like "gris claro", "cafe claro")
+  if (FALLBACK_COLORS[query]) {
+    return FALLBACK_COLORS[query];
+  }
+
+  // 3. Longest-key-first match in dictionary before partial palette match
+  for (const key of FALLBACK_COLOR_KEYS_DESC) {
+    if (query.includes(key)) {
+      return FALLBACK_COLORS[key];
+    }
+  }
+
+  // 4. Partial match in editable palette
   const partial = palette.find((c) => {
     const norm = normalizeText(c.name);
     return norm.includes(query) || query.includes(norm);
   });
   if (partial) {
     return { name: partial.name, hex: partial.hex };
-  }
-
-  // Common Spanish color dictionary fallback
-  if (FALLBACK_COLORS[query]) {
-    return FALLBACK_COLORS[query];
-  }
-  for (const [key, value] of Object.entries(FALLBACK_COLORS)) {
-    if (query.includes(key)) {
-      return value;
-    }
   }
 
   return {
@@ -226,8 +257,35 @@ function matchShapeDirective(line: string): PieceShapeMode | null {
   if (val === 'borde-aplanado' || val === 'borde-plano' || val === 'hombro-aplanado') {
     return 'borde-aplanado';
   }
-  if (val === 'plana' || val === 'aplanada' || val === 'hoja' || val === 'oreja') {
+  if (val === 'plana' || val === 'aplanada' || val === 'oreja') {
     return 'plana';
+  }
+  if (
+    val === 'filas' ||
+    val === 'ida-y-vuelta' ||
+    val === 'plano-abierto' ||
+    val === 'abierta' ||
+    val === 'triangulo-plano'
+  ) {
+    return 'filas';
+  }
+  if (val === 'hoja' || val === 'hojita' || val === 'oval-cadena' || val === 'cadeneta-oval') {
+    return 'hoja';
+  }
+  if (
+    val === 'corona-floral' ||
+    val === 'corona' ||
+    val === 'petalos' ||
+    val === 'girasol' ||
+    val === 'aro-floral'
+  ) {
+    return 'corona-floral';
+  }
+  if (val === 'peluca' || val === 'cabello' || val === 'pelo' || val === 'mechones') {
+    return 'peluca';
+  }
+  if (val === 'gafas' || val === 'lentes' || val === 'anteojos' || val === 'antifaz') {
+    return 'gafas';
   }
   if (val === 'oval' || val === 'ovalada' || val === 'hocico') return 'oval';
   if (val === 'parche' || val === 'disco' || val === 'mancha') return 'parche';
@@ -239,6 +297,113 @@ function matchShapeDirective(line: string): PieceShapeMode | null {
     val === 'faja'
   ) {
     return 'bufanda';
+  }
+  return null;
+}
+
+function matchOrientationDirective(line: string): PieceOrientation | null {
+  const m = line.trim().match(/^(?:sentido|eje|orientaci[oó]n)\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]).replace(/\s+/g, '-');
+  if (
+    val === 'arriba-abajo' ||
+    val === 'top-down' ||
+    val === 'invertido' ||
+    val === 'invertida' ||
+    val === 'de-arriba-a-abajo' ||
+    val === 'de-arriba-abajo'
+  ) {
+    return 'arriba-abajo';
+  }
+  if (
+    val === 'horizontal' ||
+    val === 'hocico' ||
+    val === 'desde-hocico' ||
+    val === 'cabeza-hocico' ||
+    val === 'acostado' ||
+    val === 'acostada'
+  ) {
+    return 'horizontal';
+  }
+  if (
+    val === 'abajo-arriba' ||
+    val === 'vertical' ||
+    val === 'normal' ||
+    val === 'bottom-up' ||
+    val === 'de-abajo-a-arriba'
+  ) {
+    return 'abajo-arriba';
+  }
+  return null;
+}
+
+function matchEyesDirective(line: string): [number, number] | null {
+  const norm = normalizeText(line);
+  // Explicit: "Ojos: 10v-11v", "Ojos: 12-13", "Ojos: 10"
+  const explicit = norm.match(/^ojos?\s*(?::\s*|\s+)(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(\d+)\s*v?)?$/);
+  if (explicit) {
+    const r1 = Number(explicit[1]);
+    const r2 = explicit[2] ? Number(explicit[2]) : r1;
+    if (r1 > 0 && r2 >= r1) return [r1, r2];
+  }
+  // Natural prose: "Colocar ojos entre filas 10 y 11", "Poner los ojitos entre la ronda 12 y 13"
+  const prose = norm.match(
+    /(?:coloc(?:ar|a)|pon(?:er)?|ubicar|poner\s+los)\s+(?:los\s+)?oj(?:os|itos)\b.*?\bentre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?|carr\.?|carreiras?)?\s*(\d+)\s*(?:v)?\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila|carr\.?)?\s*(\d+)/
+  );
+  if (prose) {
+    const r1 = Number(prose[1]);
+    const r2 = Number(prose[2]);
+    if (r1 > 0 && r2 >= r1) return [r1, r2];
+  }
+  return null;
+}
+
+function matchNoseDirective(
+  line: string,
+  palette: YarnColor[]
+): { rowRange: [number, number] | null; colorHex: string | null } | null {
+  const trimmed = line.trim();
+  const norm = normalizeText(trimmed);
+
+  // Explicit: "Nariz: 3v-4v", "Nariz: negro, 3v-4v", "Nariz: rosado", "Nariz: seguridad"
+  const explicit = trimmed.match(/^nariz\s*(?::\s*|\s+)(.+)$/i);
+  if (explicit) {
+    const body = explicit[1].trim();
+    const parts = body.split(/[,|]/).map((s) => s.trim()).filter(Boolean);
+    let rowRange: [number, number] | null = null;
+    let colorHex: string | null = null;
+    for (const part of parts) {
+      const pNorm = normalizeText(part);
+      const rangeM = pNorm.match(/^(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(\d+)\s*v?)?$/);
+      if (rangeM) {
+        const r1 = Number(rangeM[1]);
+        const r2 = rangeM[2] ? Number(rangeM[2]) : r1;
+        if (r1 > 0 && r2 >= r1) rowRange = [r1, r2];
+        continue;
+      }
+      if (/^(?:seguridad|plastico|negra|oval)$/.test(pNorm)) {
+        if (!colorHex) colorHex = '#1A1A1D';
+        continue;
+      }
+      if (/^(?:[a-záéíóúñ\s]+)$/i.test(part)) {
+        colorHex = resolveColor(part, palette).hex;
+      }
+    }
+    if (rowRange !== null || colorHex !== null) {
+      return { rowRange, colorHex };
+    }
+  }
+
+  // Natural prose: "Coloca el hocico entre filas 3 y 4", "Nariz de seguridad entre 3v-4v"
+  const prose = norm.match(
+    /(?:coloc(?:ar|a)|pon(?:er)?|ubicar)?\s*(?:el\s+|la\s+)?(?:nariz|hocico)(?:\s+de\s+(?:seguridad|plastico))?\b.*?\bentre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?|carr\.?|carreiras?)?\s*(\d+)\s*v?\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila|carr\.?)?\s*(\d+)/
+  );
+  if (prose) {
+    const r1 = Number(prose[1]);
+    const r2 = Number(prose[2]);
+    if (r1 > 0 && r2 >= r1) {
+      return { rowRange: [r1, r2], colorHex: '#1A1A1D' };
+    }
   }
   return null;
 }
@@ -266,17 +431,17 @@ function matchConnectDirective(line: string): PieceConnection | null {
   let angleDeg: number | undefined;
 
   for (let i = 1; i < parts.length; i += 1) {
-    const token = normalizeText(parts[i]);
+    const rawToken = normalizeText(parts[i]);
 
     // Numeric attributes: altura 76%, prof 78%, incrustación 78%, ángulo 36°
-    const heightMatch = token.match(/^(?:altura|alt|y)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*%?$/);
+    const heightMatch = rawToken.match(/^(?:altura|alt|y)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*%?$/);
     if (heightMatch) {
       const v = Number(heightMatch[1]);
       heightRatio = Math.max(0, Math.min(1.2, v > 1.2 ? v / 100 : v));
       continue;
     }
 
-    const depthMatch = token.match(
+    const depthMatch = rawToken.match(
       /^(?:prof(?:undidad)?|incrustacion|insercion|solape)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*%?$/
     );
     if (depthMatch) {
@@ -285,15 +450,24 @@ function matchConnectDirective(line: string): PieceConnection | null {
       continue;
     }
 
-    const angleMatch = token.match(/^(?:angulo|ang|inclinacion)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*°?$/);
+    const angleMatch = rawToken.match(/^(?:angulo|ang|inclinacion)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*°?$/);
     if (angleMatch) {
       angleDeg = Math.max(-120, Math.min(120, Number(angleMatch[1])));
       continue;
     }
 
+    // Strip optional "zona:" / "en:" / "tipo:" / "union:" prefixes
+    const token = rawToken.replace(/^(?:zona|en|tipo|union)\s*[:=]\s*/, '').trim();
+
     // Zones
     if (/^(?:superior[-\s]?lados|arriba[-\s]?lados|coronilla)$/.test(token)) {
       zone = 'superior-lados';
+    } else if (/^(?:lado[-\s]?izq(?:uierd[ao])?|brazo[-\s]?izq(?:uierd[ao])?)$/.test(token)) {
+      zone = 'lado-izq';
+    } else if (/^(?:lado[-\s]?der(?:ech[ao])?|brazo[-\s]?der(?:ech[ao])?)$/.test(token)) {
+      zone = 'lado-der';
+    } else if (/^(?:frente[-\s]?abajo|pecho[-\s]?abajo|delantero[-\s]?abajo|patas[-\s]?delanteras)$/.test(token)) {
+      zone = 'frente-abajo';
     } else if (/^(?:frente[-\s]?izq(?:uierd[ao])?|izq(?:uierd[ao])?)$/.test(token)) {
       zone = 'frente-izq';
     } else if (/^(?:frente[-\s]?der(?:ech[ao])?|der(?:ech[ao])?)$/.test(token)) {
@@ -464,11 +638,11 @@ interface RoundHeaderMatch {
 function matchRoundHeader(line: string): RoundHeaderMatch | null {
   const trimmed = line.trim();
   const patterns = [
-    // Rondas 5–9:, Vueltas 5 a 9:, Filas 5-9:, 6v-8v:, 6-8v:
-    /^(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|v|r)\s*(\d+)\s*v?\s*(?:[-–—]|al?|a\s+la)\s*(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|v|r)?\s*(\d+)\s*v?(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
+    // Rondas 5–9:, Vueltas 5 a 9:, Filas 5-9:, Carr 5-8:, Carreira 5-8:, 6v-8v:, 6-8v:
+    /^(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|carreiras?|carr\.?|v|r)\s*(\d+)\s*v?\s*(?:[-–—]|al?|a\s+la)\s*(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|carreiras?|carr\.?|v|r)?\s*(\d+)\s*v?(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
     /^(\d+)\s*v?\s*(?:[-–—]|al?)\s*(\d+)\s*v(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
     /^(\d+)\s*v(?:\s*[-–—]\s*(\d+)\s*v?)?(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
-    /^(?:ronda|vuelta|vta\.?|rnd\.?|fila|r)\s*(\d+)(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
+    /^(?:ronda|vuelta|vta\.?|rnd\.?|fila|carreira|carr\.?|r)\s*(\d+)(?:\s*\([^)]*\))?(?:\s*[:.]\s*|\s+)(.+)$/i,
   ];
 
   for (let idx = 0; idx < patterns.length; idx += 1) {
@@ -540,16 +714,20 @@ function matchPieceHeader(line: string): { name: string; displayName: string; qu
   };
 }
 
-function findMatchingParen(text: string, openIndex: number): number {
+function findMatchingDelim(text: string, openIndex: number, openChar: string, closeChar: string): number {
   let depth = 0;
   for (let i = openIndex; i < text.length; i += 1) {
-    if (text[i] === '(') depth += 1;
-    else if (text[i] === ')') {
+    if (text[i] === openChar) depth += 1;
+    else if (text[i] === closeChar) {
       depth -= 1;
       if (depth === 0) return i;
     }
   }
   return -1;
+}
+
+function findMatchingParen(text: string, openIndex: number): number {
+  return findMatchingDelim(text, openIndex, '(', ')');
 }
 
 interface ParseRoundState {
@@ -564,6 +742,7 @@ interface ParseRoundState {
   stitches: StitchUnit[];
   unknownTokens: string[];
   hadTrailingLoopOverride: boolean;
+  sawTurnInstruction: boolean;
 }
 
 function pushStitchUnits(
@@ -695,6 +874,17 @@ function parseExpression(
       continue;
     }
 
+    // Turn-and-chain / flat-row prose ("1 cad y gire", "1 cad, gire", "gire", "por el otro lado")
+    const turnMatch = rest.match(
+      /^(?:(?:\d+\s*)?(?:cad(?:enas?)?|ch)\s*(?:,|y)?\s*)?(?:gir(?:e|ar)|volte(?:e|ar)|de\s+la\s+vuelta|por\s+el\s+otro\s+(?:extremo|lado)|al\s+otro\s+lado)(?=$|[\s,;+·•|.)])/i
+    );
+    if (turnMatch) {
+      state.sawTurnInstruction = true;
+      lastWasStitch = false;
+      i += turnMatch[0].length;
+      continue;
+    }
+
     // Connector and harmless filler words commonly used in WhatsApp / PDF patterns
     const fillerMatch = rest.match(
       /^(?:y|dentro|en\s+el\s+anillo|alrededor|en\s+total|tejer\s+igual|sin\s+aumentos?|sin\s+disminuciones?|con|de)(?=$|[\s,;+·•|)])/i
@@ -729,13 +919,70 @@ function parseExpression(
       continue;
     }
 
-    const bracketColor = rest.match(/^\[\s*([^\]]+)\s*\]/);
-    if (bracketColor) {
-      const resolved = resolveColor(bracketColor[1], palette);
+    // Bracket expression: either mixed same-stitch increase "[1pb, 1pbo]" (×N) OR color tag "[café]"
+    if (rest[0] === '[') {
+      const closeBracketIdx = findMatchingDelim(expr, i, '[', ']');
+      if (closeBracketIdx === -1) {
+        state.unknownTokens.push('corchete sin cerrar');
+        break;
+      }
+      const inner = expr.slice(i + 1, closeBracketIdx).trim();
+      const afterClose = expr.slice(closeBracketIdx + 1);
+      const repMatch = afterClose.match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*veces?)\b/i);
+
+      // Probe whether inner text is a stitch sequence rather than a color name
+      const probeState: ParseRoundState = {
+        colorName: state.colorName,
+        colorHex: state.colorHex,
+        loopMode: state.loopMode,
+        isMagicRing: false,
+        consumedCount: 0,
+        producedCount: 0,
+        baseCursor: 0,
+        lastBatchStart: 0,
+        stitches: [],
+        unknownTokens: [],
+        hadTrailingLoopOverride: false,
+        sawTurnInstruction: false,
+      };
+      parseExpression(inner, probeState, palette, depth + 1, context);
+      const isStitchCluster =
+        inner.length > 0 && probeState.unknownTokens.length === 0 && probeState.stitches.length > 0;
+
+      if (isStitchCluster) {
+        const repeatRaw = repMatch ? Number(repMatch[1] ?? repMatch[2]) : 1;
+        const repeat = Math.min(Math.max(repeatRaw, 0), MAX_REPEAT_COUNT);
+        if (repeatRaw > MAX_REPEAT_COUNT) {
+          state.unknownTokens.push(`repetición demasiado alta (×${repeatRaw})`);
+        } else {
+          const groupStart = state.stitches.length;
+          for (let r = 0; r < repeat; r += 1) {
+            const pIdx = state.baseCursor;
+            state.baseCursor += 1;
+            state.consumedCount += 1;
+            state.producedCount += probeState.stitches.length;
+            for (const unit of probeState.stitches) {
+              state.stitches.push({
+                ...unit,
+                parentIndices: [pIdx],
+              });
+            }
+          }
+          if (probeState.sawTurnInstruction) state.sawTurnInstruction = true;
+          state.colorName = probeState.colorName;
+          state.colorHex = probeState.colorHex;
+          state.lastBatchStart = groupStart;
+          lastWasStitch = state.stitches.length > groupStart;
+        }
+        i = closeBracketIdx + 1 + (repMatch ? repMatch[0].length : 0);
+        continue;
+      }
+
+      const resolved = resolveColor(inner, palette);
       state.colorName = resolved.name;
       state.colorHex = resolved.hex;
       lastWasStitch = false;
-      i += bracketColor[0].length;
+      i = closeBracketIdx + 1;
       continue;
     }
 
@@ -977,9 +1224,9 @@ function parseExpression(
       continue;
     }
 
-    // Standard or invisible decrease ("dis", "dism", "dec", "disminución", "dis × 6", "dism inv")
+    // Standard or invisible decrease ("dis", "dism", "dim", "dec", "disminución", "dis × 6", "dism inv")
     const decMatch = rest.match(
-      /^(\d+)?\s*(?:dism|disminuci[oó]n(?:es)?|dis|dec)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:dism|disminuci[oó]n(?:es)?|dis|dim|dec)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (decMatch) {
       const lead = decMatch[1] ? Number(decMatch[1]) : 1;
@@ -1079,9 +1326,9 @@ function parseExpression(
       continue;
     }
 
-    // Textured bobble cluster stitches: bobble, piña, pina, popcorn, palomita
+    // Textured bobble cluster stitches: bobble, pbo, piña, pina, popcorn, palomita
     const bobbleMatch = rest.match(
-      /^(\d+)?\s*(?:bobbles?|pi[nñ]as?|popcorns?|palomitas?)(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:bobbles?|pbo|pi[nñ]as?|popcorns?|palomitas?)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (bobbleMatch) {
       const lead = bobbleMatch[1] ? Number(bobbleMatch[1]) : 1;
@@ -1112,7 +1359,7 @@ function parseExpression(
 
     // Standard single-base stitch tokens (Spanish + LATAM + English aliases, longest first)
     const stitchMatch = rest.match(
-      /^(\d+)?\s*(puntos?\s+altos?\s+dobles?|puntos?\s+altos?\s+triples?|varetas?\s+dobles?|varetas?\s+triples?|medias?\s+varetas?|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|punto\s+cangrejo|relieve[-\s]delante|relieve[-\s]del|relieve[-\s]atras|relieve[-\s]detras|cadenas?|varetas?|cangrejo|picots?|dpa|pad|vd|tr|tpa|pat|vt|dtr|pma|mpa|hdc|mv|sl\s*st|fpdc|fpsc|fp|pbr|bpdc|bpsc|bp|pbra|pbi|pc|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(puntos?\s+altos?\s+dobles?|puntos?\s+altos?\s+triples?|varetas?\s+dobles?|varetas?\s+triples?|medias?\s+varetas?|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|punto\s+cangrejo|relieve[-\s]delante|relieve[-\s]del|relieve[-\s]atras|relieve[-\s]detras|cadenas?|varetas?|cangrejo|ptpicots?|picots?|dpa|pad|vd|tr|tpa|pat|vt|dtr|pma|mpa|hdc|mv|sl\s*st|fpdc|fpsc|fp|pbr|bpdc|bpsc|bp|pbra|pbi|pc|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (stitchMatch) {
       const lead = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
@@ -1140,7 +1387,7 @@ function parseExpression(
       else if (/^(?:fp|fpdc|fpsc|pbr|relieve[-\s]del)/.test(alias)) rawType = 'fp';
       else if (/^(?:bp|bpdc|bpsc|pbra|relieve[-\s](?:atras|detras))/.test(alias)) rawType = 'bp';
       else if (/^(?:cangrejo|pbi|pc|punto cangrejo)/.test(alias)) rawType = 'cangrejo';
-      else if (/^picot/.test(alias)) rawType = 'picot';
+      else if (/^(?:pt)?picot/.test(alias)) rawType = 'picot';
 
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += count * spec.consumes;
@@ -1247,6 +1494,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     explicitColor: { name: string; hex: string } | null;
     ribsCount: number;
     shapeMode: PieceShapeMode;
+    orientation: PieceOrientation;
+    eyeRowRange: [number, number] | null;
+    noseRowRange: [number, number] | null;
+    noseColorHex: string | null;
     connection: PieceConnection | null;
     hasExplicitDirective: boolean;
   }
@@ -1261,7 +1512,11 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     explicitColor: { name: string; hex: string } | null = null,
     ribsCount = 0,
     shapeMode: PieceShapeMode = 'normal',
-    connection: PieceConnection | null = null
+    connection: PieceConnection | null = null,
+    orientation: PieceOrientation = 'abajo-arriba',
+    eyeRowRange: [number, number] | null = null,
+    noseRowRange: [number, number] | null = null,
+    noseColorHex: string | null = null
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -1274,6 +1529,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       quantity,
       ribsCount,
       shapeMode,
+      orientation,
+      eyeRowRange,
+      noseRowRange,
+      noseColorHex,
       connection,
       headerLine: lineNumber,
       rounds: [],
@@ -1293,6 +1552,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     return piece;
   };
 
+  const getCurrentPiece = (): ParsedPiece | null => currentPiece;
+
   const flushPendingHeader = (forceMaterialize: boolean) => {
     if (!pendingPieceHeader) return;
     const p = pendingPieceHeader;
@@ -1307,7 +1568,11 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         p.explicitColor,
         p.ribsCount,
         p.shapeMode,
-        p.connection
+        p.connection,
+        p.orientation,
+        p.eyeRowRange,
+        p.noseRowRange,
+        p.noseColorHex
       );
     } else if (lineStatuses[p.lineStatusIndex]) {
       lineStatuses[p.lineStatusIndex].kind = 'comment';
@@ -1363,9 +1628,14 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       stitches: [],
       unknownTokens: [],
       hadTrailingLoopOverride: false,
+      sawTurnInstruction: false,
     };
 
     parseExpression(exprBody, state, palette, 0, { prevProduced, declaredCount });
+
+    if (state.sawTurnInstruction && targetPiece.shapeMode === 'normal') {
+      targetPiece.shapeMode = 'filas';
+    }
 
     // Persist active color if an inline color directive appeared
     activeColor = { name: state.colorName, hex: state.colorHex };
@@ -1565,6 +1835,75 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    const orientVal = matchOrientationDirective(trimmed);
+    if (orientVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.orientation = orientVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.orientation = orientVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Sentido: ${orientVal}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const eyesVal = matchEyesDirective(trimmed);
+    if (eyesVal !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.eyeRowRange = eyesVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.eyeRowRange = eyesVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: eyesVal[0] === eyesVal[1] ? `Ojos: ${eyesVal[0]}v` : `Ojos: ${eyesVal[0]}v-${eyesVal[1]}v`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const noseVal = matchNoseDirective(trimmed, palette);
+    if (noseVal !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.noseRowRange = noseVal.rowRange;
+        if (noseVal.colorHex) pendingPieceHeader.noseColorHex = noseVal.colorHex;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.noseRowRange = noseVal.rowRange;
+        if (noseVal.colorHex) activePiece.noseColorHex = noseVal.colorHex;
+      }
+      const nSummary = noseVal.rowRange
+        ? noseVal.rowRange[0] === noseVal.rowRange[1]
+          ? `Nariz: ${noseVal.rowRange[0]}v`
+          : `Nariz: ${noseVal.rowRange[0]}v-${noseVal.rowRange[1]}v`
+        : 'Nariz de seguridad';
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: nSummary,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     const connVal = matchConnectDirective(trimmed);
     if (connVal !== null) {
       if (pendingPieceHeader) {
@@ -1641,6 +1980,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         stitches: [],
         unknownTokens: [],
         hadTrailingLoopOverride: false,
+        sawTurnInstruction: false,
       };
       let probeDeclared: number | null = null;
       let cleanProbe = proseCandidate;
@@ -1707,6 +2047,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         explicitColor: null,
         ribsCount: 0,
         shapeMode: 'normal',
+        orientation: 'abajo-arriba',
+        eyeRowRange: null,
+        noseRowRange: null,
+        noseColorHex: null,
         connection: null,
         hasExplicitDirective: false,
       };

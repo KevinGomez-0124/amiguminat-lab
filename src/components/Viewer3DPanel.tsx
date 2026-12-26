@@ -6,7 +6,9 @@ import type {
   ParsedPattern,
   RenderMode,
   StitchStyle,
+  YarnFiberId,
 } from '../types/amigurumi';
+import { YARN_FIBERS } from '../engine/costEngine';
 import { CrochetScene3D } from '../viewer/CrochetScene3D';
 
 interface Viewer3DPanelProps {
@@ -25,6 +27,9 @@ interface Viewer3DPanelProps {
   renderMode: RenderMode;
   onRenderModeChange: (mode: RenderMode) => void;
   hookPreset: HookPresetId;
+  yarnFiber: YarnFiberId;
+  estimatedHeightCm: number;
+  onSceneHeightChange: (units: number) => void;
 }
 
 export function Viewer3DPanel({
@@ -43,9 +48,13 @@ export function Viewer3DPanel({
   renderMode,
   onRenderModeChange,
   hookPreset,
+  yarnFiber,
+  estimatedHeightCm,
+  onSceneHeightChange,
 }: Viewer3DPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CrochetScene3D | null>(null);
+  const lastReportedHeightRef = useRef<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -83,7 +92,7 @@ export function Viewer3DPanel({
   // Push pattern updates and viewer controls into 3D scene
   useEffect(() => {
     if (!sceneRef.current) return;
-    sceneRef.current.update(pattern, {
+    const res = sceneRef.current.update(pattern, {
       selectedPieceId,
       maxRoundsToShow,
       showEyes,
@@ -91,7 +100,15 @@ export function Viewer3DPanel({
       stitchStyle,
       renderMode,
       hookPreset,
+      yarnFiber,
     });
+    if (
+      res &&
+      Math.abs(res.sceneHeightUnits - lastReportedHeightRef.current) > 0.02
+    ) {
+      lastReportedHeightRef.current = res.sceneHeightUnits;
+      onSceneHeightChange(res.sceneHeightUnits);
+    }
   }, [
     pattern,
     selectedPieceId,
@@ -101,6 +118,8 @@ export function Viewer3DPanel({
     stitchStyle,
     renderMode,
     hookPreset,
+    yarnFiber,
+    onSceneHeightChange,
   ]);
 
   // Playback timer to watch the amigurumi grow round by round
@@ -355,6 +374,20 @@ export function Viewer3DPanel({
           </div>
         </div>
       </div>
+
+      {/* Fiber & estimated height badge in fabric mode */}
+      {renderMode === 'fabric' && (
+        <div
+          id="viewer-fiber-badge"
+          className="pointer-events-none absolute left-3 bottom-[104px] inline-flex items-center gap-1.5 rounded-full border border-pastel bg-cream/90 px-2.5 py-1 text-[10px] font-bold text-charcoal/80 shadow-2xs backdrop-blur-xs"
+        >
+          <span className="h-2 w-2 rounded-full bg-coral" />
+          <span>
+            {YARN_FIBERS[yarnFiber].label}
+            {estimatedHeightCm > 0 ? ` · ~${estimatedHeightCm.toFixed(1)} cm` : ''}
+          </span>
+        </div>
+      )}
 
       {/* Connections X-Ray legend */}
       {renderMode === 'connections' && (

@@ -23,6 +23,9 @@ export type PieceRole =
   | 'hat'
   | 'scarf'
   | 'spine'
+  | 'petal'
+  | 'hair'
+  | 'glasses'
   | 'other';
 
 export interface NeckTubeInfo {
@@ -56,6 +59,9 @@ export interface AssemblyGraph {
 
 export function detectPieceRole(pieceName: string): PieceRole {
   const norm = normalizeText(pieceName);
+  if (/(cabello|pelo|peluca|flequillo|mechon)/.test(norm)) return 'hair';
+  if (/(gafas|lentes|anteojos|antifaz)/.test(norm)) return 'glasses';
+  if (/(petalo|girasol|corona\s*floral)/.test(norm)) return 'petal';
   if (/(mejilla|cachete|mancha|lunar|parche|peca)/.test(norm)) return 'spot';
   if (/(tentaculo|pulpo)/.test(norm)) return 'tentacle';
   if (/(sombrero|gorro|corona|mono|lazo|flor|boina)/.test(norm)) return 'hat';
@@ -117,8 +123,15 @@ function defaultShapeForRole(role: PieceRole): PieceShapeMode {
     case 'arm':
       return 'borde-aplanado';
     case 'ear':
-    case 'leaf':
       return 'plana';
+    case 'leaf':
+      return 'hoja';
+    case 'petal':
+      return 'corona-floral';
+    case 'hair':
+      return 'peluca';
+    case 'glasses':
+      return 'gafas';
     case 'snout':
       return 'oval';
     case 'spot':
@@ -327,6 +340,27 @@ export function inferDefaultConnection(
       : mk(null, 'atras', 'cosido', 0.28, 0.2, 55, 'Sin cuerpo padre');
   }
 
+  if (role === 'hair') {
+    const parent = head ?? body;
+    return parent
+      ? mk(parent, 'arriba', 'cosido', 1.0, 0.08, 0, `Peluca sobre ${parent.name}`, piece.shapeMode !== 'normal' ? piece.shapeMode : 'peluca')
+      : mk(null, 'arriba', 'cosido', 1.0, 0.08, 0, 'Peluca suelta', 'peluca');
+  }
+
+  if (role === 'glasses') {
+    const parent = head ?? body;
+    return parent
+      ? mk(parent, 'frente', 'parche', 0.5, 0.04, 0, `Gafas al frente de ${parent.name}`, piece.shapeMode !== 'normal' ? piece.shapeMode : 'gafas')
+      : mk(null, 'frente', 'parche', 0.5, 0.04, 0, 'Gafas sueltas', 'gafas');
+  }
+
+  if (role === 'petal') {
+    const parent = head ?? body;
+    return parent
+      ? mk(parent, 'atras', 'cosido', 0.5, 0.12, 0, `Corona floral tras ${parent.name}`, piece.shapeMode !== 'normal' ? piece.shapeMode : 'corona-floral')
+      : mk(null, 'atras', 'cosido', 0.5, 0.12, 0, 'Corona floral suelta', 'corona-floral');
+  }
+
   if (role === 'stem') {
     const parent = body ?? head;
     return parent
@@ -335,10 +369,32 @@ export function inferDefaultConnection(
   }
 
   if (role === 'leaf') {
+    const stem = allPieces.find((p) => detectPieceRole(p.name) === 'stem') ?? null;
+    if (stem && !body) {
+      return mk(
+        stem,
+        'lados',
+        'aplanado',
+        0.52,
+        0.14,
+        32,
+        `Hojas sobre tallo ${stem.name}`,
+        piece.shapeMode !== 'normal' ? piece.shapeMode : 'hoja'
+      );
+    }
     const parent = body ?? head;
     return parent
-      ? mk(parent, 'arriba', 'aplanado', 0.98, 0.14, 48, `Junto al tallo en ${parent.name}`)
-      : mk(null, 'arriba', 'aplanado', 0.98, 0.14, 48, 'Sin cuerpo padre');
+      ? mk(
+          parent,
+          'arriba',
+          'aplanado',
+          0.98,
+          0.14,
+          48,
+          `Junto al tallo en ${parent.name}`,
+          piece.shapeMode !== 'normal' ? piece.shapeMode : 'hoja'
+        )
+      : mk(null, 'arriba', 'aplanado', 0.98, 0.14, 48, 'Sin cuerpo padre', 'hoja');
   }
 
   return mk(null, 'arriba', 'cosido', 0.5, 0.15, 0, 'Pieza independiente');
@@ -393,8 +449,11 @@ export const ATTACH_ZONE_LABELS: Record<AttachZone, string> = {
   arriba: 'Arriba',
   abajo: 'Abajo',
   lados: 'Lados',
+  'lado-izq': 'Lado izq.',
+  'lado-der': 'Lado der.',
   'superior-lados': 'Superior / lados',
   frente: 'Frente',
+  'frente-abajo': 'Frente abajo',
   'frente-izq': 'Frente izq.',
   'frente-der': 'Frente der.',
   atras: 'Atrás',
@@ -404,7 +463,12 @@ export const ATTACH_ZONE_LABELS: Record<AttachZone, string> = {
 export const SHAPE_MODE_LABELS: Record<PieceShapeMode, string> = {
   normal: 'Normal (3D)',
   'borde-aplanado': 'Borde aplanado',
-  plana: 'Plana (oreja/hoja)',
+  plana: 'Plana (oreja)',
+  filas: 'Filas planas (ida/vuelta)',
+  hoja: 'Hoja ovalada',
+  'corona-floral': 'Corona floral / pétalos',
+  peluca: 'Peluca / mechones',
+  gafas: 'Gafas / lentes',
   oval: 'Oval (hocico)',
   parche: 'Parche (mancha)',
   bufanda: 'Bufanda / collarín',

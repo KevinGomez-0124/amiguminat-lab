@@ -1,4 +1,10 @@
-import type { AttachZone, JoinType, PieceShapeMode, YarnColor } from '../types/amigurumi';
+import type {
+  AttachZone,
+  JoinType,
+  PieceOrientation,
+  PieceShapeMode,
+  YarnColor,
+} from '../types/amigurumi';
 import { normalizeText, parseCrochetPattern } from './crochetParser';
 import {
   STITCH_CATALOG,
@@ -24,13 +30,24 @@ export interface AutocompleteResult {
   activePieceName: string | null;
   prevProduced: number | null;
   remainingBase: number | null;
-  mode: 'round-start' | 'in-round' | 'color' | 'shape' | 'connect' | 'piece-start';
+  mode: 'round-start' | 'in-round' | 'color' | 'shape' | 'orientation' | 'connect' | 'piece-start';
 }
+
+const ORIENTATION_OPTIONS: Array<{ value: PieceOrientation; detail: string }> = [
+  { value: 'abajo-arriba', detail: 'Estándar vertical (base → arriba)' },
+  { value: 'arriba-abajo', detail: 'Tejida desde coronilla hacia la base' },
+  { value: 'horizontal', detail: 'Tejida desde el hocico hacia la nuca' },
+];
 
 const SHAPE_OPTIONS: Array<{ value: PieceShapeMode; detail: string }> = [
   { value: 'normal', detail: 'Geometría 3D estándar' },
   { value: 'borde-aplanado', detail: 'Aplana el hombro/borde abierto (brazos)' },
-  { value: 'plana', detail: 'Pieza doble plana con curva suave (orejas/hojas/alas)' },
+  { value: 'plana', detail: 'Pieza doble plana con curva suave (orejas)' },
+  { value: 'filas', detail: 'Tejido plano abierto en filas (ida y vuelta / gire)' },
+  { value: 'hoja', detail: 'Hoja ovalada puntiaguda sobre cadeneta base' },
+  { value: 'corona-floral', detail: 'Corona radial de pétalos alrededor del frente' },
+  { value: 'peluca', detail: 'Casco de cabello con mechones en cascada' },
+  { value: 'gafas', detail: 'Gafas / lentes frontales con puente y patillas' },
   { value: 'oval', detail: 'Forma ovalada mullida (hocico)' },
   { value: 'parche', detail: 'Disco convexo pegado a la superficie (manchas/mejillas)' },
   { value: 'bufanda', detail: 'Bufanda o collarín tejido con caída frontal y flecos' },
@@ -40,11 +57,14 @@ const ZONE_OPTIONS: Array<{ value: AttachZone; detail: string }> = [
   { value: 'arriba', detail: 'Coronilla o tope de la pieza padre' },
   { value: 'abajo', detail: 'Base inferior (patas / tentáculos)' },
   { value: 'lados', detail: 'Costados simétricos (brazos / orejas / alas)' },
-  { value: 'superior-lados', detail: 'Parte alta lateral (cuernitos / antenas)' },
-  { value: 'frente', detail: 'Frontal +Z (hocico / mejillas ×2)' },
+  { value: 'lado-izq', detail: 'Solo lado izquierdo (pose asimétrica)' },
+  { value: 'lado-der', detail: 'Solo lado derecho (pose asimétrica)' },
+  { value: 'superior-lados', detail: 'Parte alta lateral (cuernitos / antenas / orejas)' },
+  { value: 'frente', detail: 'Frontal +Z (hocico / mejillas ×2 / gafas)' },
+  { value: 'frente-abajo', detail: 'Frente inferior del pecho (patas delanteras sentadas)' },
   { value: 'frente-izq', detail: 'Frontal izquierda' },
   { value: 'frente-der', detail: 'Frontal derecha' },
-  { value: 'atras', detail: 'Espalda / -Z (cola / espinas)' },
+  { value: 'atras', detail: 'Espalda / -Z (cola / espinas / corona floral)' },
   { value: 'cuello', detail: 'Rodeando cuello o cintura (bufanda / collar / cinturón)' },
 ];
 
@@ -186,6 +206,35 @@ export function getPatternAutocomplete(
     };
   }
 
+  // 2b. After "Sentido:" / "Eje:" / "Orientacion:"
+  const orientationMatch = lineBefore.match(
+    /^\s*(?:sentido|eje|orientaci[oó]n)\s*:\s*([A-Za-záéíóúñ\- ]*)$/i
+  );
+  if (orientationMatch) {
+    const query = orientationMatch[1].trim();
+    const replaceStart = safeCursor - query.length;
+    const items: AutocompleteItem[] = ORIENTATION_OPTIONS.filter((o) =>
+      matchesPrefix(query, [o.value, o.detail])
+    ).map((o) => ({
+      id: `orient-${o.value}`,
+      label: o.value,
+      insertText: o.value,
+      detail: o.detail,
+      badge: 'Eje',
+      kind: 'shape',
+    }));
+    return {
+      items,
+      replaceStart,
+      replaceEnd: safeCursor,
+      contextLabel: 'Orientación 3D',
+      activePieceName,
+      prevProduced,
+      remainingBase: null,
+      mode: 'orientation',
+    };
+  }
+
   // 3. After "Conectar:" / "Unir a:" / "Coser a:"
   const connectMatch = lineBefore.match(/^\s*(?:conectar|unir\s+a|coser\s+a)\s*:\s*(.*)$/i);
   if (connectMatch) {
@@ -206,7 +255,7 @@ export function getPatternAutocomplete(
         const trimmed = headerMatchLines[i].trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         if (
-          /^(?:color|hilo|forma|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
+          /^(?:color|hilo|forma|sentido|eje|orientaci[oó]n|ojos?|nariz|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
             trimmed
           )
         ) {
@@ -488,7 +537,10 @@ export function getPatternAutocomplete(
     { id: 'dir-color', label: 'Color: ', insertText: 'Color: ', detail: 'Definir color base de la pieza', badge: 'Color', kind: 'directive' },
     { id: 'dir-cambio', label: 'Cambio de color (', insertText: 'Cambio de color (', detail: 'Cambiar color de hilo desde aquí', badge: 'Color', kind: 'directive' },
     { id: 'dir-conectar', label: 'Conectar: ', insertText: 'Conectar: ', detail: 'Unir esta pieza a otra en 3D', badge: 'Ensamble', kind: 'directive' },
-    { id: 'dir-forma', label: 'Forma: ', insertText: 'Forma: ', detail: 'borde-aplanado, plana, oval o parche', badge: 'Forma', kind: 'directive' },
+    { id: 'dir-forma', label: 'Forma: ', insertText: 'Forma: ', detail: 'filas, hoja, corona-floral, peluca, gafas, plana…', badge: 'Forma', kind: 'directive' },
+    { id: 'dir-sentido', label: 'Sentido: ', insertText: 'Sentido: ', detail: 'abajo-arriba, arriba-abajo u horizontal', badge: 'Eje', kind: 'directive' },
+    { id: 'dir-ojos', label: 'Ojos: 10v-11v', insertText: 'Ojos: 10v-11v', detail: 'Ubicar ojos de seguridad entre vueltas', badge: 'Ojos', kind: 'directive' },
+    { id: 'dir-nariz', label: 'Nariz: 3v-4v', insertText: 'Nariz: 3v-4v', detail: 'Ubicar nariz de seguridad en el hocico', badge: 'Nariz', kind: 'directive' },
     { id: 'dir-gajos', label: 'Gajos: 6', insertText: 'Gajos: 6', detail: 'Esculpir 6 gajos tipo calabaza', badge: 'Gajos', kind: 'directive' }
   );
 

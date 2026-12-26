@@ -2,6 +2,7 @@ import type {
   LoopMode,
   ParsedRound,
   PieceConnection,
+  PieceOrientation,
   PieceShapeMode,
   StitchType,
   StitchUnit,
@@ -45,6 +46,10 @@ export interface VisualPiece {
   quantity: number;
   ribsCount: number;
   shapeMode: PieceShapeMode;
+  orientation: PieceOrientation;
+  eyeRowRange?: [number, number] | null;
+  noseRowRange?: [number, number] | null;
+  noseColorHex?: string | null;
   connection: PieceConnection | null;
   baseColorName: string;
   baseColorHex: string;
@@ -78,14 +83,14 @@ export const STITCH_CATALOG: StitchCatalogEntry[] = [
   { code: 'cad', label: 'Cadeneta', category: 'basico', math: '0→1', description: 'Cadena al aire / puente', example: '6cad', aliases: ['ch', 'cadena'] },
   { code: 'aum', label: 'Aumento', category: 'forma', math: '1→2', description: '2 puntos en la misma base', example: '6aum', aliases: ['inc', 'aumento'] },
   { code: 'aum3', label: 'Aumento triple', category: 'forma', math: '1→3', description: '3 puntos en 1 base (w)', example: '1aum3', aliases: ['w', 'aumt', 'inc3'] },
-  { code: 'dism', label: 'Disminución', category: 'forma', math: '2→1', description: 'Cierra 2 pts juntos (inv)', example: '6dism', aliases: ['dis', 'dec', 'dism inv'] },
+  { code: 'dism', label: 'Disminución', category: 'forma', math: '2→1', description: 'Cierra 2 pts juntos (inv)', example: '6dism', aliases: ['dis', 'dim', 'dec', 'dism inv'] },
   { code: 'dism3', label: 'Disminución triple', category: 'forma', math: '3→1', description: 'Cierra 3 pts juntos (m)', example: '1dism3', aliases: ['m', 'dis3', 'dec3'] },
-  { code: 'bobble', label: 'Bobble / Piña', category: 'textura', math: '1→1', description: 'Bulto 3D saliente (×2.6 lana)', example: '1bobble', aliases: ['piña', 'popcorn', 'palomita'] },
+  { code: 'bobble', label: 'Bobble / Piña', category: 'textura', math: '1→1', description: 'Bulto 3D saliente (×2.6 lana)', example: '1bobble', aliases: ['pbo', 'piña', 'popcorn', 'palomita'] },
   { code: 'puff', label: 'Punto puff', category: 'textura', math: '1→1', description: 'Relieve mullido (garbanzo)', example: '1puff', aliases: ['garbanzo'] },
   { code: 'fp', label: 'Relieve delante', category: 'textura', math: '1→1', description: 'Costilla exterior (FP)', example: '6fp', aliases: ['fpdc', 'fpsc', 'pbr', 'relieve delante'] },
   { code: 'bp', label: 'Relieve atrás', category: 'textura', math: '1→1', description: 'Surco interior (BP)', example: '6bp', aliases: ['bpdc', 'bpsc', 'pbra', 'relieve atras'] },
   { code: 'cangrejo', label: 'Punto cangrejo', category: 'borde', math: '1→1', description: 'Borde cordón reverso', example: '12cangrejo', aliases: ['pbi', 'pc', 'punto cangrejo'] },
-  { code: 'picot', label: 'Punto picot', category: 'borde', math: '0→1', description: 'Puntita ornamental en corona', example: '1picot', aliases: ['picot'] },
+  { code: 'picot', label: 'Punto picot', category: 'borde', math: '0→1', description: 'Puntita ornamental en corona', example: '1picot', aliases: ['picot', 'ptpicot'] },
   { code: 'abanico', label: 'Abanico / Concha', category: 'textura', math: '1→5', description: '5 pa en 1 punto base', example: '1abanico', aliases: ['concha', 'shell'] },
   { code: 'saltar', label: 'Saltar punto', category: 'forma', math: '1→0', description: 'Omite base (para calados/ojales)', example: '1saltar', aliases: ['sal', 'sk', 'skip'] },
 ];
@@ -358,6 +363,10 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       quantity: piece.quantity,
       ribsCount: piece.ribsCount,
       shapeMode: piece.shapeMode ?? 'normal',
+      orientation: piece.orientation ?? 'abajo-arriba',
+      eyeRowRange: piece.eyeRowRange ? [...piece.eyeRowRange] as [number, number] : null,
+      noseRowRange: piece.noseRowRange ? [...piece.noseRowRange] as [number, number] : null,
+      noseColorHex: piece.noseColorHex ?? null,
       connection: piece.connection ? { ...piece.connection } : null,
       baseColorName: firstRound?.colorName ?? defaultColor.name,
       baseColorHex: firstRound?.colorHex ?? defaultColor.hex,
@@ -402,6 +411,20 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
 
     if (piece.shapeMode && piece.shapeMode !== 'normal') {
       lines.push(`Forma: ${piece.shapeMode}`);
+    }
+
+    if (piece.orientation && piece.orientation !== 'abajo-arriba') {
+      lines.push(`Sentido: ${piece.orientation}`);
+    }
+
+    if (piece.eyeRowRange) {
+      const [r1, r2] = piece.eyeRowRange;
+      lines.push(r1 === r2 ? `Ojos: ${r1}v` : `Ojos: ${r1}v-${r2}v`);
+    }
+
+    if (piece.noseRowRange) {
+      const [r1, r2] = piece.noseRowRange;
+      lines.push(r1 === r2 ? `Nariz: ${r1}v` : `Nariz: ${r1}v-${r2}v`);
     }
 
     if (piece.connection && piece.connection.explicit) {

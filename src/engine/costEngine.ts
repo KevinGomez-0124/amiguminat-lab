@@ -5,6 +5,7 @@ import type {
   HookPresetId,
   ParsedPattern,
   PatternLevel,
+  YarnFiberId,
 } from '../types/amigurumi';
 import { normalizeText } from '../parser/crochetParser';
 
@@ -14,6 +15,70 @@ export interface HookPreset {
   gramsPerStitch: number;
   description: string;
 }
+
+export interface YarnFiberSpec {
+  id: YarnFiberId;
+  label: string;
+  description: string;
+  recommendedHook: HookPresetId;
+  cmPerUnit: number;
+  gramsMultiplier: number;
+  sheen: number;
+  sheenRoughness: number;
+  normalScale: number;
+  stitchPuffScale: number;
+}
+
+export const YARN_FIBERS: Record<YarnFiberId, YarnFiberSpec> = {
+  algodon: {
+    id: 'algodon',
+    label: 'Algodón',
+    description: 'Mate y definido (Amigurumi / Sinfonía)',
+    recommendedHook: '3.0mm',
+    cmPerUnit: 0.92,
+    gramsMultiplier: 1.0,
+    sheen: 0.12,
+    sheenRoughness: 0.88,
+    normalScale: 1.24,
+    stitchPuffScale: 1.0,
+  },
+  chenille: {
+    id: 'chenille',
+    label: 'Chenille',
+    description: 'Terciopelo esponjoso (+70% tamaño)',
+    recommendedHook: '4.0mm',
+    cmPerUnit: 1.58,
+    gramsMultiplier: 1.12,
+    sheen: 0.42,
+    sheenRoughness: 0.56,
+    normalScale: 1.48,
+    stitchPuffScale: 1.48,
+  },
+  macrame: {
+    id: 'macrame',
+    label: 'Macramé',
+    description: 'Cordón trenzado firme y rígido',
+    recommendedHook: '4.0mm',
+    cmPerUnit: 1.22,
+    gramsMultiplier: 1.08,
+    sheen: 0.05,
+    sheenRoughness: 0.95,
+    normalScale: 1.52,
+    stitchPuffScale: 1.15,
+  },
+  acrilico: {
+    id: 'acrilico',
+    label: 'Acrílico',
+    description: 'Lana suave liviana con pelusa sutil',
+    recommendedHook: '3.0mm',
+    cmPerUnit: 1.05,
+    gramsMultiplier: 1.04,
+    sheen: 0.24,
+    sheenRoughness: 0.78,
+    normalScale: 1.16,
+    stitchPuffScale: 1.12,
+  },
+};
 
 export const HOOK_PRESETS: Record<HookPresetId, HookPreset> = {
   '2.5mm': {
@@ -30,7 +95,7 @@ export const HOOK_PRESETS: Record<HookPresetId, HookPreset> = {
   },
   '4.0mm': {
     id: '4.0mm',
-    label: '4.0 mm chenille',
+    label: '4.0 mm grueso',
     gramsPerStitch: 0.032,
     description: 'Hilo grueso / felpa',
   },
@@ -43,6 +108,7 @@ export const PATTERN_LEVELS: Record<PatternLevel, { level: PatternLevel; label: 
 };
 
 export const DEFAULT_COST_CONFIG: CostConfig = {
+  yarnFiber: 'algodon',
   hookPreset: '3.0mm',
   skeinPriceCOP: 12500,
   hourlyRateCOP: 10000,
@@ -54,6 +120,28 @@ export const DEFAULT_COST_CONFIG: CostConfig = {
   marginPercent: 30,
   wastePercent: 10,
 };
+
+export function estimateHeightCm(
+  sceneHeightUnits: number,
+  fiberId: YarnFiberId = 'algodon',
+  hookPreset: HookPresetId = '3.0mm'
+): number {
+  if (!Number.isFinite(sceneHeightUnits) || sceneHeightUnits <= 0) return 0;
+  const fiber = YARN_FIBERS[fiberId] ?? YARN_FIBERS.algodon;
+  const hookScale =
+    fiberId === 'algodon' || fiberId === 'acrilico'
+      ? hookPreset === '2.5mm'
+        ? 0.84
+        : hookPreset === '4.0mm'
+          ? 1.28
+          : 1.0
+      : hookPreset === '2.5mm'
+        ? 0.88
+        : hookPreset === '4.0mm'
+          ? 1.08
+          : 1.0;
+  return Math.max(0, sceneHeightUnits * fiber.cmPerUnit * hookScale);
+}
 
 export function roundTo1000(amount: number): number {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
@@ -80,8 +168,10 @@ export function formatHours(hours: number): string {
 
 export function calculateCostBreakdown(pattern: ParsedPattern, config: CostConfig): CostBreakdown {
   const preset = HOOK_PRESETS[config.hookPreset] ?? HOOK_PRESETS['3.0mm'];
+  const fiber = YARN_FIBERS[config.yarnFiber ?? 'algodon'] ?? YARN_FIBERS.algodon;
   const levelInfo = PATTERN_LEVELS[config.patternLevel] ?? PATTERN_LEVELS[1];
   const wasteMultiplier = 1 + Math.max(0, config.wastePercent) / 100;
+  const effectiveGramsPerStitch = preset.gramsPerStitch * fiber.gramsMultiplier;
 
   const colorMap = new Map<
     string,
@@ -127,7 +217,7 @@ export function calculateCostBreakdown(pattern: ParsedPattern, config: CostConfi
 
   const colors: ColorConsumption[] = Array.from(colorMap.values())
     .map((entry) => {
-      const baseGrams = entry.weightedStitches * preset.gramsPerStitch;
+      const baseGrams = entry.weightedStitches * effectiveGramsPerStitch;
       const gramsWithWaste = baseGrams * wasteMultiplier;
       const skeinsExact = gramsWithWaste / 100;
       const skeinsToBuy = gramsWithWaste > 0 ? Math.ceil(gramsWithWaste / 100) : 0;
@@ -195,9 +285,11 @@ export function calculateCostBreakdown(pattern: ParsedPattern, config: CostConfi
 export function buildWhatsAppSummary(
   pattern: ParsedPattern,
   breakdown: CostBreakdown,
-  config: CostConfig
+  config: CostConfig,
+  estimatedHeightCm?: number
 ): string {
   const preset = HOOK_PRESETS[config.hookPreset] ?? HOOK_PRESETS['3.0mm'];
+  const fiber = YARN_FIBERS[config.yarnFiber ?? 'algodon'] ?? YARN_FIBERS.algodon;
   const levelInfo = PATTERN_LEVELS[config.patternLevel] ?? PATTERN_LEVELS[1];
 
   const pieceLines = pattern.pieces.map(
@@ -210,6 +302,20 @@ export function buildWhatsAppSummary(
       `• ${c.colorName}: ${c.gramsWithWaste.toFixed(1)} g (${c.stitches.toLocaleString('es-CO')} pts) → ${c.skeinsToBuy} ovillo${c.skeinsToBuy === 1 ? '' : 's'} de 100 g`
   );
 
+  const techLines = [
+    `• Total puntos: ${breakdown.totalStitches.toLocaleString('es-CO')} pts`,
+    `• Fibra: ${fiber.label} (${fiber.description})`,
+    `• Aguja/grosor: ${preset.label} (${(preset.gramsPerStitch * fiber.gramsMultiplier).toFixed(3)} g/pt + ${config.wastePercent}% merma)`,
+    `• Lana estimada total: ${breakdown.totalGramsWithWaste.toFixed(1)} g`,
+  ];
+  if (estimatedHeightCm && estimatedHeightCm > 0) {
+    techLines.push(`• Altura aproximada: ~${estimatedHeightCm.toFixed(1)} cm`);
+  }
+  techLines.push(
+    `• Tiempo estimado: ${formatHours(breakdown.totalHours)} (tejido ${formatHours(breakdown.crochetHours)} + armado ${formatHours(breakdown.assemblyHours)})`,
+    `• Complejidad: ${levelInfo.label} (×${levelInfo.factor.toFixed(2)})`
+  );
+
   return [
     `🧶 *AMIGUMINAT LAB — Resumen y Costeo*`,
     `Estado: ${pattern.hasErrors ? `⚠ ${pattern.errorRoundsCount} vuelta(s) por revisar` : `✅ Patrón válido (${pattern.validRoundsCount} vueltas)`}`,
@@ -218,11 +324,7 @@ export function buildWhatsAppSummary(
     ...pieceLines,
     ``,
     `🧵 *Datos técnicos:*`,
-    `• Total puntos: ${breakdown.totalStitches.toLocaleString('es-CO')} pts`,
-    `• Aguja/grosor: ${preset.label} (${preset.gramsPerStitch} g/pt + ${config.wastePercent}% merma)`,
-    `• Lana estimada total: ${breakdown.totalGramsWithWaste.toFixed(1)} g`,
-    `• Tiempo estimado: ${formatHours(breakdown.totalHours)} (tejido ${formatHours(breakdown.crochetHours)} + armado ${formatHours(breakdown.assemblyHours)})`,
-    `• Complejidad: ${levelInfo.label} (×${levelInfo.factor.toFixed(2)})`,
+    ...techLines,
     ``,
     `🛒 *Lista de compras (ovillos de 100 g):*`,
     ...(colorLines.length > 0 ? colorLines : ['• Sin hilos detectados']),

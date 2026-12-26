@@ -2,6 +2,7 @@ import type {
   LoopMode,
   ParsedPiece,
   ParsedRound,
+  PieceOrientation,
   PieceShapeMode,
   StitchBodyType,
   StitchStyle,
@@ -89,9 +90,15 @@ export interface SolvedPiece {
   torsoHeight: number;
   headRegion: { startY: number; endY: number; maxRadius: number } | null;
   maxRadius: number;
+  topRingRadius: number;
   centroidX: number;
   centroidZ: number;
   meanStrain: number;
+  orientation: PieceOrientation;
+  shapeMode: PieceShapeMode;
+  isOpenRows: boolean;
+  ringAvgY: number[];
+  ringAvgZ: number[];
 }
 
 interface DistanceConstraint {
@@ -222,6 +229,268 @@ function computeVertexNormals(
   }
 }
 
+function applyRigidOrientation(
+  positions: Float32Array,
+  normals: Float32Array,
+  nodeCount: number,
+  orientation: PieceOrientation
+) {
+  if (orientation === 'abajo-arriba' || nodeCount === 0) return;
+
+  let rawMinY = Infinity;
+  let rawMaxY = -Infinity;
+  for (let i = 0; i < nodeCount; i += 1) {
+    const y = positions[i * 3 + 1];
+    if (y < rawMinY) rawMinY = y;
+    if (y > rawMaxY) rawMaxY = y;
+  }
+  const rawH = Math.max(0.01, rawMaxY - rawMinY);
+
+  if (orientation === 'arriba-abajo') {
+    // 180° rigid rotation around Z (det = +1): preserves outward winding and keeps +Z front facing forward
+    for (let i = 0; i < nodeCount; i += 1) {
+      positions[i * 3] = -positions[i * 3];
+      positions[i * 3 + 1] = rawMaxY - positions[i * 3 + 1];
+      normals[i * 3] = -normals[i * 3];
+      normals[i * 3 + 1] = -normals[i * 3 + 1];
+    }
+    return;
+  }
+
+  // 'horizontal': -90° rigid rotation around X (det = +1):
+  // canonical y=0 (nose tip) -> +Z front, y=H (occiput) -> -Z back, +Z (forehead) -> +Y up, -Z (throat) -> -Y down
+  const zShift = rawH * 0.45;
+  for (let i = 0; i < nodeCount; i += 1) {
+    const x = positions[i * 3];
+    const y = positions[i * 3 + 1] - rawMinY;
+    const z = positions[i * 3 + 2];
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = z;
+    positions[i * 3 + 2] = -y + zShift;
+
+    const nx = normals[i * 3];
+    const ny = normals[i * 3 + 1];
+    const nz = normals[i * 3 + 2];
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = nz;
+    normals[i * 3 + 2] = -ny;
+  }
+}
+
+function finalizeRingMetrics(
+  positions: Float32Array,
+  rings: RingSliceInfo[],
+  nodeCount: number
+): {
+  minY: number;
+  maxY: number;
+  height: number;
+  centroidX: number;
+  centroidZ: number;
+  maxRadius: number;
+  topRingRadius: number;
+  ringAvgY: number[];
+  ringAvgZ: number[];
+} {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < nodeCount; i += 1) {
+    const y = positions[i * 3 + 1];
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minY)) minY = 0;
+  for (let i = 0; i < nodeCount; i += 1) {
+    positions[i * 3 + 1] -= minY;
+  }
+  maxY = Number.isFinite(maxY) ? maxY - minY : 0;
+  minY = 0;
+
+  let sumX = 0;
+  let sumZ = 0;
+  for (let i = 0; i < nodeCount; i += 1) {
+    sumX += positions[i * 3];
+    sumZ += positions[i * 3 + 2];
+  }
+  const centroidX = nodeCount > 0 ? sumX / nodeCount : 0;
+  const centroidZ = nodeCount > 0 ? sumZ / nodeCount : 0;
+
+  let maxRadius = 0.25;
+  for (let i = 0; i < nodeCount; i += 1) {
+    const rad = Math.hypot(positions[i * 3] - centroidX, positions[i * 3 + 2] - centroidZ);
+    if (rad > maxRadius) maxRadius = rad;
+  }
+
+  let topRingRadius = maxRadius;
+  if (rings.length > 0) {
+    const top = rings[rings.length - 1];
+    let rSum = 0;
+    for (let j = 0; j < top.count; j += 1) {
+      const idx = top.nodeStart + j;
+      rSum += Math.hypot(positions[idx * 3] - centroidX, positions[idx * 3 + 2] - centroidZ);
+    }
+    topRingRadius = Math.max(0.18, rSum / Math.max(1, top.count));
+  }
+
+  const ringAvgY: number[] = [];
+  const ringAvgZ: number[] = [];
+  for (let r = 0; r < rings.length; r += 1) {
+    const rr = rings[r];
+    let sy = 0;
+    let sz = 0;
+    for (let j = 0; j < rr.count; j += 1) {
+      const idx = rr.nodeStart + j;
+      sy += positions[idx * 3 + 1];
+      sz += positions[idx * 3 + 2];
+    }
+    ringAvgY.push(sy / Math.max(1, rr.count));
+    ringAvgZ.push(sz / Math.max(1, rr.count));
+  }
+
+  return {
+    minY,
+    maxY,
+    height: Math.max(0, maxY - minY),
+    centroidX,
+    centroidZ,
+    maxRadius,
+    topRingRadius,
+    ringAvgY,
+    ringAvgZ,
+  };
+}
+
+function solveOpenRowsPiece(
+  visibleRounds: ParsedRound[],
+  params: StitchStyleParams,
+  orientation: PieceOrientation,
+  shapeMode: PieceShapeMode
+): SolvedPiece {
+  const rings: RingSliceInfo[] = [];
+  const nodeLoopMode: LoopMode[] = [];
+  let nextNode = 0;
+  for (let r = 0; r < visibleRounds.length; r += 1) {
+    const round = visibleRounds[r];
+    const count = Math.max(1, round.producedCount);
+    const parentCount = r > 0 ? Math.max(1, visibleRounds[r - 1].producedCount) : 0;
+    const nodeStart = nextNode;
+    nextNode += count;
+    for (let j = 0; j < count; j += 1) {
+      const unit = round.stitches[j];
+      nodeLoopMode.push(unit ? unit.loopMode : round.loopMode);
+    }
+    rings.push({
+      roundIndex: r,
+      round,
+      nodeStart,
+      count,
+      parentCount,
+      parentSpanStart: new Float32Array(count),
+      parentSpanEnd: new Float32Array(count),
+    });
+  }
+
+  const nodeCount = nextNode;
+  const positions = new Float32Array(nodeCount * 3);
+  const normals = new Float32Array(nodeCount * 3);
+  const edges: TopologyEdge[] = [];
+
+  let cursorY = 0;
+  const rowWidths: number[] = [];
+  const rowHeights: number[] = [];
+  for (let r = 0; r < rings.length; r += 1) {
+    const rr = rings[r];
+    let w = 0;
+    let h = 0;
+    for (let j = 0; j < rr.count; j += 1) {
+      const unit = rr.round.stitches[j] ?? buildFallbackUnit(rr.round);
+      w += getStitchWidth(unit, params);
+      h += getStitchHeight(unit, params);
+    }
+    rowWidths.push(Math.max(params.stitchWidth * 0.64, w));
+    rowHeights.push(h / Math.max(1, rr.count));
+  }
+
+  const totalH = Math.max(0.2, rowHeights.reduce((acc, h) => acc + h, 0) - rowHeights[0] * 0.4);
+  const maxW = Math.max(0.3, ...rowWidths);
+
+  for (let r = 0; r < rings.length; r += 1) {
+    const rr = rings[r];
+    const count = rr.count;
+    const width = rowWidths[r];
+    const yNorm = r / Math.max(1, rings.length - 1);
+    if (r > 0) cursorY += rowHeights[r] * 0.92;
+
+    for (let j = 0; j < count; j += 1) {
+      const t = count === 1 ? 0.5 : j / (count - 1);
+      const x = (t - 0.5) * width;
+      const xNorm = x / Math.max(0.2, maxW * 0.5);
+      // Gentle organic forward cup along flat crocheted ear/flap
+      const z = -0.055 * xNorm * xNorm + 0.045 * Math.sin(Math.PI * yNorm);
+      const idx = rr.nodeStart + j;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = cursorY;
+      positions[idx * 3 + 2] = z;
+
+      // Approximate smooth +Z normal tilted slightly outward at edges
+      const nx = xNorm * 0.14;
+      const ny = (0.5 - yNorm) * 0.06;
+      const nz = 1.0;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      normals[idx * 3] = nx / nLen;
+      normals[idx * 3 + 1] = ny / nLen;
+      normals[idx * 3 + 2] = nz / nLen;
+
+      if (r > 0) {
+        const prevCount = rings[r - 1].count;
+        rr.parentSpanStart[j] = (j / count) * prevCount;
+        rr.parentSpanEnd[j] = ((j + 1) / count) * prevCount;
+      }
+      if (j > 0) {
+        edges.push({
+          a: idx - 1,
+          b: idx,
+          rest: width / Math.max(1, count - 1),
+          kind: 'horizontal',
+          strain: 1,
+        });
+      }
+    }
+  }
+
+  applyRigidOrientation(positions, normals, nodeCount, orientation);
+  const metrics = finalizeRingMetrics(positions, rings, nodeCount);
+
+  return {
+    positions,
+    normals,
+    nodeCount,
+    hasBottomCap: false,
+    bottomCapNode: -1,
+    hasTopCap: false,
+    topCapNode: -1,
+    rings,
+    edges,
+    nodeStrain: new Float32Array(nodeCount).fill(1),
+    nodeLoopMode,
+    minY: metrics.minY,
+    maxY: metrics.maxY,
+    height: Math.max(totalH * 0.4, metrics.height),
+    torsoHeight: metrics.height,
+    headRegion: null,
+    maxRadius: Math.max(maxW * 0.5, metrics.maxRadius),
+    topRingRadius: metrics.topRingRadius,
+    centroidX: metrics.centroidX,
+    centroidZ: metrics.centroidZ,
+    meanStrain: 1,
+    orientation,
+    shapeMode,
+    isOpenRows: true,
+    ringAvgY: metrics.ringAvgY,
+    ringAvgZ: metrics.ringAvgZ,
+  };
+}
+
 export function solveCrochetPiece(
   _piece: ParsedPiece,
   visibleRounds: ParsedRound[],
@@ -230,6 +499,7 @@ export function solveCrochetPiece(
 ): SolvedPiece {
   const params = STITCH_STYLE_PARAMS[stitchStyle] ?? STITCH_STYLE_PARAMS.X;
   const shapeMode: PieceShapeMode = shapeModeOverride ?? _piece.shapeMode ?? 'normal';
+  const orientation: PieceOrientation = _piece.orientation ?? 'abajo-arriba';
 
   if (visibleRounds.length === 0) {
     return {
@@ -250,15 +520,28 @@ export function solveCrochetPiece(
       torsoHeight: 0,
       headRegion: null,
       maxRadius: 0,
+      topRingRadius: 0,
       centroidX: 0,
       centroidZ: 0,
       meanStrain: 1,
+      orientation,
+      shapeMode,
+      isOpenRows: false,
+      ringAvgY: [],
+      ringAvgZ: [],
     };
   }
 
-  // Allocate node indices (wide chain starts like 18cad stay hollow/open)
+  // Dedicated true flat back-and-forth turned rows solver (e.g. dog ears, capes, flaps)
+  if (shapeMode === 'filas') {
+    return solveOpenRowsPiece(visibleRounds, params, orientation, shapeMode);
+  }
+
+  // Guarantee single-round pieces always emit a bottom fan so no 0-triangle mesh is ever sent to WebGL
   const hasBottomCap =
-    visibleRounds[0].isMagicRing || visibleRounds[0].producedCount <= 12;
+    visibleRounds.length === 1 ||
+    visibleRounds[0].isMagicRing ||
+    visibleRounds[0].producedCount <= 12;
   let nextNode = 0;
   const bottomCapNode = hasBottomCap ? nextNode++ : -1;
 
@@ -590,6 +873,40 @@ export function solveCrochetPiece(
     }
   }
 
+  // Detect early flat standing BLO sole (e.g. boots/shoes/feet worked in BLO around ring 2-4)
+  let soleEndRingIdx = -1;
+  if (shapeMode === 'normal' && rings.length >= 4) {
+    const searchLimit = Math.min(5, rings.length - 2);
+    for (let r = 1; r <= searchLimit; r += 1) {
+      const rr = rings[r];
+      const bloCount =
+        rr.round.stitches.length > 0
+          ? rr.round.stitches.filter((s) => s.loopMode === 'BLO').length
+          : rr.round.loopMode === 'BLO'
+            ? rr.count
+            : 0;
+      if (bloCount >= rr.count * 0.7 && rings[r - 1].count >= rings[0].count) {
+        soleEndRingIdx = r;
+        break;
+      }
+    }
+  }
+  const soleNodeSet = new Uint8Array(nodeCount);
+  if (soleEndRingIdx >= 1) {
+    if (bottomCapNode >= 0) {
+      soleNodeSet[bottomCapNode] = 1;
+      positions[bottomCapNode * 3 + 1] = 0;
+    }
+    for (let r = 0; r < soleEndRingIdx; r += 1) {
+      const rr = rings[r];
+      for (let j = 0; j < rr.count; j += 1) {
+        const idx = rr.nodeStart + j;
+        soleNodeSet[idx] = 1;
+        positions[idx * 3 + 1] = 0;
+      }
+    }
+  }
+
   // XPBD relaxation (50 outer iterations × 2 constraint sub-passes + gentle stuffing pressure)
   const normals = new Float32Array(nodeCount * 3);
   const maxStep = params.stitchWidth * 0.25;
@@ -607,7 +924,7 @@ export function solveCrochetPiece(
       const pStrength = basePressure * (0.3 + 0.7 * decay);
 
       for (let i = 0; i < nodeCount; i += 1) {
-        if (invMass[i] === 0) continue;
+        if (invMass[i] === 0 || soleNodeSet[i] === 1) continue;
         let mult = 1.0;
         if (nodeLoopMode[i] === 'BLO') mult = 0.18;
         else if (nodeLoopMode[i] === 'FLO') mult = 1.25;
@@ -661,6 +978,15 @@ export function solveCrochetPiece(
         }
       }
     }
+
+    // Keep early BLO sole rings dead flat on the ground plane
+    if (soleEndRingIdx >= 1) {
+      for (let i = 0; i < nodeCount; i += 1) {
+        if (soleNodeSet[i] === 1) {
+          positions[i * 3 + 1] = 0;
+        }
+      }
+    }
   }
 
   // Optional pumpkin rib sculpting (e.g. "Gajos: 6" or "Gajos: 8")
@@ -699,9 +1025,7 @@ export function solveCrochetPiece(
       const rNorm = Math.min(1, r / rawMaxR);
       const theta = Math.atan2(dz, dx);
 
-      // Vertical envelope is 0 at poles and 1 at equator
       const env = Math.sin(Math.PI * yNorm);
-      // Rounded pillowy belly + smooth sine lobes (avoids hexagonal facets on 24-pt pumpkins)
       const belly = 0.96 + 0.14 * Math.pow(env, 0.85);
       const groove = Math.pow(0.5 + 0.5 * Math.cos(ribs * theta), 1.55);
       const radialScale = belly - 0.19 * groove * env;
@@ -711,7 +1035,6 @@ export function solveCrochetPiece(
         positions[i * 3 + 2] = cz + dz * radialScale;
       }
 
-      // Gently squash height and dimple mainly near the center poles (keeping shoulders plump)
       const verticalEnd = Math.pow(Math.abs(yNorm - 0.5) * 2, 1.8);
       const poleProximity = 0.28 + 0.72 * Math.pow(Math.max(0, 1 - rNorm), 1.5);
       const poleDip = verticalEnd * poleProximity * (rawH * 0.16);
@@ -720,7 +1043,7 @@ export function solveCrochetPiece(
     }
   }
 
-  // Real amigurumi shaping pass (pinched arm rims, flat cupped ears/leaves, oval snouts, flat spot discs)
+  // Real amigurumi shaping pass (pinched arm rims, flat cupped ears, almond leaves, oval snouts, flat spot discs)
   if (shapeMode !== 'normal' && nodeCount > 0) {
     let sMinY = Infinity;
     let sMaxY = -Infinity;
@@ -745,7 +1068,6 @@ export function solveCrochetPiece(
       const yNorm = Math.max(0, Math.min(1, (positions[i * 3 + 1] - sMinY) / sH));
 
       if (shapeMode === 'borde-aplanado') {
-        // Pinch the open shoulder rim (top half) flat so it sews snugly onto torso with zero boxy corner
         if (yNorm > 0.45) {
           const t = (yNorm - 0.45) / 0.55;
           const ease = t * t * (3 - 2 * t);
@@ -753,20 +1075,58 @@ export function solveCrochetPiece(
           positions[i * 3 + 2] = scz + dz * (1 + 0.1 * ease);
         }
       } else if (shapeMode === 'plana') {
-        // Flatten double-layer ear/leaf petal with gentle forward scoop
         const newX = dx * 1.16;
         const scoop = Math.min(0.45, newX * newX * 0.13);
         positions[i * 3] = scx + newX;
         positions[i * 3 + 2] = scz + dz * 0.34 + scoop;
       } else if (shapeMode === 'oval') {
-        // Plush oval snout (wider horizontally, rounded fullness so head never pokes through front)
         const tipSoft = yNorm < 0.28 ? 0.94 + (yNorm / 0.28) * 0.06 : 1.0;
         positions[i * 3] = scx + dx * 1.28 * tipSoft;
         positions[i * 3 + 2] = scz + dz * 0.88;
         positions[i * 3 + 1] = sMidY + dy * 0.88;
-      } else if (shapeMode === 'parche') {
-        // Handled in dedicated convex contact-lens pass below
+      } else if (shapeMode === 'parche' || shapeMode === 'hoja') {
         break;
+      }
+    }
+
+    if (shapeMode === 'hoja') {
+      // Flat almond crocheted leaf worked around a central chain rib, then rotated upright (+X 90°)
+      let leafMaxR = 0.25;
+      for (let i = 0; i < nodeCount; i += 1) {
+        const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
+        if (r > leafMaxR) leafMaxR = r;
+      }
+      const leafHalfLen = Math.max(0.85, Math.min(1.65, leafMaxR * 0.92));
+      const leafHalfW = leafHalfLen * 0.56;
+      for (let r = 0; r < rings.length; r += 1) {
+        const rr = rings[r];
+        const tRing = (r + 1) / Math.max(1, rings.length);
+        const ringScale = 0.32 + 0.68 * tRing;
+        for (let j = 0; j < rr.count; j += 1) {
+          const idx = rr.nodeStart + j;
+          const phi = (j / rr.count) * Math.PI * 2;
+          const u = Math.sin(phi); // -1..1 across leaf width
+          const v = Math.cos(phi); // -1 (stem base) .. +1 (pointed tip)
+          const tipTaper = 1 - 0.52 * Math.max(0, v) - 0.28 * Math.max(0, -v);
+          const lx = u * leafHalfW * ringScale * Math.max(0.24, tipTaper);
+          const ly = (v * 0.5 + 0.5) * leafHalfLen * 2.0 * (0.45 + 0.55 * tRing);
+          const xNorm = Math.abs(lx) / Math.max(0.2, leafHalfW);
+          // Subtle central midrib V-fold gives crisp lighting across both leaf halves
+          const lz = 0.08 * xNorm + 0.045 * (1 - tRing) * (v > 0 ? 1 : 0.4);
+          positions[idx * 3] = lx;
+          positions[idx * 3 + 1] = ly;
+          positions[idx * 3 + 2] = lz;
+        }
+      }
+      if (bottomCapNode >= 0) {
+        positions[bottomCapNode * 3] = 0;
+        positions[bottomCapNode * 3 + 1] = leafHalfLen * 0.38;
+        positions[bottomCapNode * 3 + 2] = 0.02;
+      }
+      if (topCapNode >= 0) {
+        positions[topCapNode * 3] = 0;
+        positions[topCapNode * 3 + 1] = leafHalfLen * 1.95;
+        positions[topCapNode * 3 + 2] = 0.03;
       }
     }
 
@@ -776,7 +1136,6 @@ export function solveCrochetPiece(
         const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
         if (r > parcheMaxR) parcheMaxR = r;
       }
-      // Single-round blush/cheek patches sit ultra-flush; multi-round spots curve softly (0.08)
       const curveDepth = rings.length <= 1 ? 0.035 : 0.08;
       for (let i = 0; i < nodeCount; i += 1) {
         const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
@@ -786,102 +1145,98 @@ export function solveCrochetPiece(
     }
   }
 
-  // Normalize vertical position so bottom sits cleanly at y = 0
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < nodeCount; i += 1) {
-    const y = positions[i * 3 + 1];
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  if (!Number.isFinite(minY)) minY = 0;
-  for (let i = 0; i < nodeCount; i += 1) {
-    positions[i * 3 + 1] -= minY;
-  }
-  maxY -= minY;
-  minY = 0;
+  // Compute canonical smooth normals BEFORE rigid orientation transform so outward winding/normals rotate cleanly
+  computeVertexNormals(positions, normals, rings, bottomCapNode, topCapNode);
 
-  // Compute centroid and max radius around centroid
-  let sumX = 0;
-  let sumZ = 0;
-  for (let i = 0; i < nodeCount; i += 1) {
-    sumX += positions[i * 3];
-    sumZ += positions[i * 3 + 2];
-  }
-  const centroidX = nodeCount > 0 ? sumX / nodeCount : 0;
-  const centroidZ = nodeCount > 0 ? sumZ / nodeCount : 0;
-
-  let maxRadius = 0.25;
-  for (let i = 0; i < nodeCount; i += 1) {
-    const rad = Math.hypot(positions[i * 3] - centroidX, positions[i * 3 + 2] - centroidZ);
-    if (rad > maxRadius) maxRadius = rad;
+  if (shapeMode === 'hoja') {
+    for (let i = 0; i < nodeCount; i += 1) {
+      if (i === bottomCapNode || i === topCapNode) {
+        const len = Math.hypot(0, 0.05, 0.998);
+        normals[i * 3] = 0;
+        normals[i * 3 + 1] = 0.05 / len;
+        normals[i * 3 + 2] = 0.998 / len;
+      } else {
+        const nx = positions[i * 3] >= 0 ? 0.24 : -0.24;
+        const ny = 0.08;
+        const nz = 0.96;
+        const len = Math.hypot(nx, ny, nz);
+        normals[i * 3] = nx / len;
+        normals[i * 3 + 1] = ny / len;
+        normals[i * 3 + 2] = nz / len;
+      }
+    }
   }
 
-  const height = Math.max(0, maxY - minY);
+  // Rigid post-solve orientation transform (det = +1) for top-down / horizontal nose-first pieces
+  applyRigidOrientation(positions, normals, nodeCount, orientation);
+
+  // Normalize vertical position so bottom sits at y = 0 and compute final metrics
+  const metrics = finalizeRingMetrics(positions, rings, nodeCount);
+  const { minY, maxY, height, centroidX, centroidZ, maxRadius, topRingRadius, ringAvgY, ringAvgZ } =
+    metrics;
+
   let torsoHeight = height;
   let headRegion: { startY: number; endY: number; maxRadius: number } | null = null;
-  const neckInfo = detectNeckTubeInfo(_piece);
-  if (neckInfo.hasNeckTube && neckInfo.neckStartRoundIndex > 0) {
-    const shoulderRingIdx = Math.min(rings.length - 1, neckInfo.neckStartRoundIndex - 1);
-    const shoulderRing = rings[shoulderRingIdx];
-    let sumY = 0;
-    for (let j = 0; j < shoulderRing.count; j += 1) {
-      sumY += positions[(shoulderRing.nodeStart + j) * 3 + 1];
-    }
-    torsoHeight = sumY / shoulderRing.count;
-  } else if (rings.length >= 12) {
-    // Generic 1-piece body+head waist detection (lower peak -> constriction -> upper peak)
-    const lowerLimit = Math.floor(rings.length * 0.6);
-    let r1 = 0;
-    let peak1 = 0;
-    for (let r = 0; r < lowerLimit; r += 1) {
-      if (rings[r].count > peak1) {
-        peak1 = rings[r].count;
-        r1 = r;
+  if (orientation === 'abajo-arriba') {
+    const neckInfo = detectNeckTubeInfo(_piece);
+    if (neckInfo.hasNeckTube && neckInfo.neckStartRoundIndex > 0) {
+      const shoulderRingIdx = Math.min(rings.length - 1, neckInfo.neckStartRoundIndex - 1);
+      const shoulderRing = rings[shoulderRingIdx];
+      let sumY = 0;
+      for (let j = 0; j < shoulderRing.count; j += 1) {
+        sumY += positions[(shoulderRing.nodeStart + j) * 3 + 1];
       }
-    }
-    if (peak1 >= 18) {
-      let rW = -1;
-      let waistCount = peak1;
-      for (let r = r1 + 1; r < rings.length - 2; r += 1) {
-        if (rings[r].count <= peak1 * 0.78 && rings[r].count < waistCount) {
-          waistCount = rings[r].count;
-          rW = r;
+      torsoHeight = sumY / shoulderRing.count;
+    } else if (rings.length >= 12) {
+      const lowerLimit = Math.floor(rings.length * 0.6);
+      let r1 = 0;
+      let peak1 = 0;
+      for (let r = 0; r < lowerLimit; r += 1) {
+        if (rings[r].count > peak1) {
+          peak1 = rings[r].count;
+          r1 = r;
         }
       }
-      if (rW > r1) {
-        let peak2 = waistCount;
-        for (let r = rW + 1; r < rings.length; r += 1) {
-          if (rings[r].count > peak2) peak2 = rings[r].count;
-        }
-        if (peak2 >= waistCount * 1.15) {
-          const waistRing = rings[rW];
-          let sumY = 0;
-          for (let j = 0; j < waistRing.count; j += 1) {
-            sumY += positions[(waistRing.nodeStart + j) * 3 + 1];
+      if (peak1 >= 18) {
+        let rW = -1;
+        let waistCount = peak1;
+        for (let r = r1 + 1; r < rings.length - 2; r += 1) {
+          if (rings[r].count <= peak1 * 0.78 && rings[r].count < waistCount) {
+            waistCount = rings[r].count;
+            rW = r;
           }
-          const waistY = sumY / waistRing.count;
-          let headMaxR = 0.25;
-          for (let r = rW; r < rings.length; r += 1) {
-            const rr = rings[r];
-            for (let j = 0; j < rr.count; j += 1) {
-              const idx = rr.nodeStart + j;
-              const rad = Math.hypot(
-                positions[idx * 3] - centroidX,
-                positions[idx * 3 + 2] - centroidZ
-              );
-              if (rad > headMaxR) headMaxR = rad;
+        }
+        if (rW > r1) {
+          let peak2 = waistCount;
+          for (let r = rW + 1; r < rings.length; r += 1) {
+            if (rings[r].count > peak2) peak2 = rings[r].count;
+          }
+          if (peak2 >= waistCount * 1.15) {
+            const waistRing = rings[rW];
+            let sumY = 0;
+            for (let j = 0; j < waistRing.count; j += 1) {
+              sumY += positions[(waistRing.nodeStart + j) * 3 + 1];
             }
+            const waistY = sumY / waistRing.count;
+            let headMaxR = 0.25;
+            for (let r = rW; r < rings.length; r += 1) {
+              const rr = rings[r];
+              for (let j = 0; j < rr.count; j += 1) {
+                const idx = rr.nodeStart + j;
+                const rad = Math.hypot(
+                  positions[idx * 3] - centroidX,
+                  positions[idx * 3 + 2] - centroidZ
+                );
+                if (rad > headMaxR) headMaxR = rad;
+              }
+            }
+            torsoHeight = waistY;
+            headRegion = { startY: waistY, endY: height, maxRadius: headMaxR };
           }
-          torsoHeight = waistY;
-          headRegion = { startY: waistY, endY: height, maxRadius: headMaxR };
         }
       }
     }
   }
-
-  // Final smooth normals
-  computeVertexNormals(positions, normals, rings, bottomCapNode, topCapNode);
 
   // Measure edge strain & per-node mean strain for topology diagnostic mode
   const nodeStrainSum = new Float32Array(nodeCount);
@@ -927,8 +1282,14 @@ export function solveCrochetPiece(
     torsoHeight,
     headRegion,
     maxRadius,
+    topRingRadius,
     centroidX,
     centroidZ,
     meanStrain: visualEdges.length > 0 ? totalStrain / visualEdges.length : 1,
+    orientation,
+    shapeMode,
+    isOpenRows: false,
+    ringAvgY,
+    ringAvgZ,
   };
 }

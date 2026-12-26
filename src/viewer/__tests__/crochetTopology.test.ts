@@ -285,4 +285,84 @@ Forma: parche
     expect(rs.positions[midIdx * 3 + 2]).toBeGreaterThan(0);
     expect(Math.abs(rs.positions[midIdx * 3])).toBeLessThan(0.25);
   });
+
+  it('fuerza tapa inferior en piezas de 1 vuelta (>12 pts) para evitar mallas vacías WebGL', () => {
+    const singleBig = `PETALO
+1v: 19pb (19)`;
+    const p = parseCrochetPattern(singleBig, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    expect(s.hasBottomCap).toBe(true);
+    expect(s.bottomCapNode).toBeGreaterThanOrEqual(0);
+  });
+
+  it('resuelve filas abiertas (filas) y hojas almendradas (hoja) con normales hacia +Z', () => {
+    const openRows = `OREJA
+Forma: filas
+1v: 6cad (6)
+2v: 6pb, 1 cad y gire (6)
+3v: 1dism, 2pb, 1dism (4)`;
+    const op = parseCrochetPattern(openRows, DEFAULT_YARN_PALETTE).pieces[0];
+    const os = solveCrochetPiece(op, op.rounds, 'X', op.shapeMode);
+    expect(os.isOpenRows).toBe(true);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let i = 0; i < os.nodeCount; i += 1) {
+      expect(Number.isFinite(os.positions[i * 3])).toBe(true);
+      expect(Number.isFinite(os.positions[i * 3 + 1])).toBe(true);
+      expect(Number.isFinite(os.positions[i * 3 + 2])).toBe(true);
+      minX = Math.min(minX, os.positions[i * 3]);
+      maxX = Math.max(maxX, os.positions[i * 3]);
+    }
+    expect(maxX - minX).toBeGreaterThan(0.5);
+
+    const leaf = `HOJA
+Forma: hoja
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb (12)`;
+    const lp = parseCrochetPattern(leaf, DEFAULT_YARN_PALETTE).pieces[0];
+    const ls = solveCrochetPiece(lp, lp.rounds, 'X', lp.shapeMode);
+    expect(ls.height).toBeGreaterThan(0.5);
+    for (let i = 0; i < ls.nodeCount; i += 1) {
+      expect(ls.normals[i * 3 + 2]).toBeGreaterThan(0.8);
+    }
+  });
+
+  it('aplica orientaciones arriba-abajo y horizontal y aplana suelas tempranas BLO en y=0', () => {
+    const topDown = `CABEZA
+Sentido: arriba-abajo
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb (12)
+4v: 6dism (6)`;
+    const tp = parseCrochetPattern(topDown, DEFAULT_YARN_PALETTE).pieces[0];
+    const ts = solveCrochetPiece(tp, tp.rounds, 'X');
+    expect(ts.ringAvgY[0]).toBeGreaterThan(ts.ringAvgY[ts.ringAvgY.length - 1]);
+
+    const horiz = `CABEZA
+Sentido: horizontal
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb (12)
+4v: 6dism (6)`;
+    const hp = parseCrochetPattern(horiz, DEFAULT_YARN_PALETTE).pieces[0];
+    const hs = solveCrochetPiece(hp, hp.rounds, 'X');
+    expect(hs.ringAvgZ[0]).toBeGreaterThan(hs.ringAvgZ[hs.ringAvgZ.length - 1]);
+
+    const boot = `PIE
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb BLO (12)
+4v: 12pb (12)
+5v: 12pb (12)`;
+    const bp = parseCrochetPattern(boot, DEFAULT_YARN_PALETTE).pieces[0];
+    const bs = solveCrochetPiece(bp, bp.rounds, 'X');
+    for (let r = 0; r < 2; r += 1) {
+      const rr = bs.rings[r];
+      for (let j = 0; j < rr.count; j += 1) {
+        const y = bs.positions[(rr.nodeStart + j) * 3 + 1];
+        expect(Math.abs(y)).toBeLessThan(1e-4);
+      }
+    }
+  });
 });

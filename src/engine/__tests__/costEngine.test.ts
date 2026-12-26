@@ -5,7 +5,9 @@ import {
   buildWhatsAppSummary,
   calculateCostBreakdown,
   DEFAULT_COST_CONFIG,
+  estimateHeightCm,
   HOOK_PRESETS,
+  YARN_FIBERS,
 } from '../costEngine';
 
 describe('costEngine', () => {
@@ -58,5 +60,32 @@ describe('costEngine', () => {
     expect(text).toContain('Precio Piso');
     expect(text).toContain('Precio Sugerido');
     expect(text).toContain('Precio Urgente');
+  });
+
+  it('aplica multiplicadores de fibra (chenille, macramé, acrílico) y estima altura en cm', () => {
+    const algodon = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, yarnFiber: 'algodon' });
+    const acrilico = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, yarnFiber: 'acrilico' });
+    const macrame = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, yarnFiber: 'macrame' });
+    const chenille = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, yarnFiber: 'chenille' });
+
+    expect(DEFAULT_COST_CONFIG.yarnFiber).toBe('algodon');
+    expect(acrilico.totalGramsWithWaste).toBeCloseTo(
+      algodon.totalGramsWithWaste * YARN_FIBERS.acrilico.gramsMultiplier,
+      3
+    );
+    expect(macrame.totalGramsWithWaste).toBeCloseTo(
+      algodon.totalGramsWithWaste * YARN_FIBERS.macrame.gramsMultiplier,
+      3
+    );
+    expect(chenille.totalGramsWithWaste).toBeCloseTo(
+      algodon.totalGramsWithWaste * YARN_FIBERS.chenille.gramsMultiplier,
+      3
+    );
+
+    const hAlg = estimateHeightCm(10, 'algodon', '3.0mm');
+    const hMac = estimateHeightCm(10, 'macrame', '3.0mm');
+    const hChe = estimateHeightCm(10, 'chenille', '3.0mm');
+    expect(hChe).toBeGreaterThan(hMac);
+    expect(hMac).toBeGreaterThan(hAlg);
   });
 });

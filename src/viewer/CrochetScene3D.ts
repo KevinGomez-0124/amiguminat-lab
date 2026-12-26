@@ -10,7 +10,9 @@ import type {
   PieceShapeMode,
   RenderMode,
   StitchStyle,
+  YarnFiberId,
 } from '../types/amigurumi';
+import { YARN_FIBERS } from '../engine/costEngine';
 import {
   resolveAssemblyGraph,
   type ResolvedPieceConnection,
@@ -26,6 +28,7 @@ export interface SceneUpdateOptions {
   stitchStyle: StitchStyle;
   renderMode: RenderMode;
   hookPreset: HookPresetId;
+  yarnFiber?: YarnFiberId;
   reframe?: boolean;
 }
 
@@ -81,7 +84,192 @@ function mapAtlasUV(tileIdx: number, localU: number, localV: number): [number, n
   return [u, v];
 }
 
-function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
+function sampleOpenRow(
+  solved: SolvedPiece,
+  ring: RingSliceInfo,
+  s: number,
+  outPos: THREE.Vector3,
+  outNorm: THREE.Vector3
+) {
+  const count = ring.count;
+  const clamped = Math.max(0, Math.min(count - 1, s));
+  const i0 = Math.floor(clamped);
+  const i1 = Math.min(count - 1, i0 + 1);
+  const t = clamped - i0;
+  const n0 = ring.nodeStart + i0;
+  const n1 = ring.nodeStart + i1;
+  const p = solved.positions;
+  const n = solved.normals;
+
+  outPos.set(
+    p[n0 * 3] + (p[n1 * 3] - p[n0 * 3]) * t,
+    p[n0 * 3 + 1] + (p[n1 * 3 + 1] - p[n0 * 3 + 1]) * t,
+    p[n0 * 3 + 2] + (p[n1 * 3 + 2] - p[n0 * 3 + 2]) * t
+  );
+  outNorm
+    .set(
+      n[n0 * 3] + (n[n1 * 3] - n[n0 * 3]) * t,
+      n[n0 * 3 + 1] + (n[n1 * 3 + 1] - n[n0 * 3 + 1]) * t,
+      n[n0 * 3 + 2] + (n[n1 * 3 + 2] - n[n0 * 3 + 2]) * t
+    )
+    .normalize();
+}
+
+function buildOpenRowsFabricGeometry(
+  solved: SolvedPiece,
+  puffScale: number
+): THREE.BufferGeometry | null {
+  if (solved.rings.length === 0) return null;
+  const posArr: number[] = [];
+  const normArr: number[] = [];
+  const uvArr: number[] = [];
+  const colArr: number[] = [];
+  const idxArr: number[] = [];
+  const color = new THREE.Color();
+  const cellColor = new THREE.Color();
+  const halfT = 0.085 * (0.85 + 0.15 * puffScale);
+
+  const pushVertex = (
+    p: THREE.Vector3,
+    n: THREE.Vector3,
+    u: number,
+    v: number,
+    c: THREE.Color
+  ): number => {
+    const vIdx = posArr.length / 3;
+    posArr.push(p.x, p.y, p.z);
+    normArr.push(n.x, n.y, n.z);
+    uvArr.push(u, v);
+    colArr.push(c.r, c.g, c.b);
+    return vIdx;
+  };
+
+  const b0P = new THREE.Vector3();
+  const b1P = new THREE.Vector3();
+  const t0P = new THREE.Vector3();
+  const t1P = new THREE.Vector3();
+  const b0N = new THREE.Vector3();
+  const b1N = new THREE.Vector3();
+  const t0N = new THREE.Vector3();
+  const t1N = new THREE.Vector3();
+  const tmpP = new THREE.Vector3();
+  const tmpN = new THREE.Vector3();
+  const negN = new THREE.Vector3();
+
+  // Handle single-row open strip cleanly by extruding slightly upward
+  const rowCount = solved.rings.length;
+  for (let r = 0; r < rowCount; r += 1) {
+    const ring = solved.rings[r];
+    const prevRing = r > 0 ? solved.rings[r - 1] : ring;
+    const isSingle = rowCount === 1;
+    if (rowCount > 1 && r === 0) continue;
+
+    const count = ring.count;
+    for (let j = 0; j < count; j += 1) {
+      const unit = ring.round.stitches[j];
+      const hex = unit ? unit.colorHex : ring.round.colorHex;
+      const bodyType = unit ? unit.bodyType : 'pb';
+      const loopMode = unit ? unit.loopMode : ring.round.loopMode;
+      const tileIdx = getTileIndex(bodyType, loopMode);
+      color.set(hex);
+
+      const u0 = count === 1 ? 0 : j / count;
+      const u1 = count === 1 ? 1 : (j + 1) / count;
+      const pCount = prevRing.count;
+      const bu0 = pCount === 1 ? 0 : u0 * (pCount - 1);
+      const bu1 = pCount === 1 ? 0 : u1 * (pCount - 1);
+      const tu0 = count === 1 ? 0 : u0 * (count - 1);
+      const tu1 = count === 1 ? 0 : u1 * (count - 1);
+
+      sampleOpenRow(solved, prevRing, bu0, b0P, b0N);
+      sampleOpenRow(solved, prevRing, bu1, b1P, b1N);
+      sampleOpenRow(solved, ring, tu0, t0P, t0N);
+      sampleOpenRow(solved, ring, tu1, t1P, t1N);
+
+      if (isSingle) {
+        b0P.y -= 0.16;
+        b1P.y -= 0.16;
+        t0P.y += 0.16;
+        t1P.y += 0.16;
+      }
+
+      const [au0, av0] = mapAtlasUV(tileIdx, 0, 0);
+      const [au1, av1] = mapAtlasUV(tileIdx, 1, 0);
+      const [au2, av2] = mapAtlasUV(tileIdx, 0, 1);
+      const [au3, av3] = mapAtlasUV(tileIdx, 1, 1);
+      const [aum, avm] = mapAtlasUV(tileIdx, 0.5, 0.5);
+
+      const puff = 0.048 * puffScale;
+      const emitSide = (sign: 1 | -1) => {
+        const useN = (src: THREE.Vector3) => (sign === 1 ? tmpN.copy(src) : negN.copy(src).negate());
+        cellColor.copy(color).multiplyScalar(0.92);
+        const f00 = pushVertex(tmpP.copy(b0P).addScaledVector(b0N, sign * halfT), useN(b0N), au0, av0, cellColor);
+        const f10 = pushVertex(tmpP.copy(b1P).addScaledVector(b1N, sign * halfT), useN(b1N), au1, av1, cellColor);
+        const f01 = pushVertex(tmpP.copy(t0P).addScaledVector(t0N, sign * halfT), useN(t0N), au2, av2, cellColor);
+        const f11 = pushVertex(tmpP.copy(t1P).addScaledVector(t1N, sign * halfT), useN(t1N), au3, av3, cellColor);
+        const midP = new THREE.Vector3()
+          .add(b0P)
+          .add(b1P)
+          .add(t0P)
+          .add(t1P)
+          .multiplyScalar(0.25);
+        const midN = new THREE.Vector3()
+          .add(b0N)
+          .add(b1N)
+          .add(t0N)
+          .add(t1N)
+          .normalize();
+        cellColor.copy(color).multiplyScalar(1.03);
+        const fm = pushVertex(
+          midP.addScaledVector(midN, sign * (halfT + puff)),
+          useN(midN),
+          aum,
+          avm,
+          cellColor
+        );
+
+        if (sign === 1) {
+          idxArr.push(f00, f10, fm, f10, f11, fm, f11, f01, fm, f01, f00, fm);
+        } else {
+          idxArr.push(f00, fm, f10, f10, fm, f11, f11, fm, f01, f01, fm, f00);
+        }
+      };
+
+      emitSide(1);
+      emitSide(-1);
+
+      // Side thickness caps along left/right edges of flat turned piece
+      const emitEdgeWall = (pBot: THREE.Vector3, nBot: THREE.Vector3, pTop: THREE.Vector3, nTop: THREE.Vector3, edgeNormalX: number) => {
+        const wallN = new THREE.Vector3(edgeNormalX, 0, 0);
+        cellColor.copy(color).multiplyScalar(0.84);
+        const w0 = pushVertex(tmpP.copy(pBot).addScaledVector(nBot, halfT), wallN, au0, av0, cellColor);
+        const w1 = pushVertex(tmpP.copy(pBot).addScaledVector(nBot, -halfT), wallN, au1, av1, cellColor);
+        const w2 = pushVertex(tmpP.copy(pTop).addScaledVector(nTop, halfT), wallN, au2, av2, cellColor);
+        const w3 = pushVertex(tmpP.copy(pTop).addScaledVector(nTop, -halfT), wallN, au3, av3, cellColor);
+        idxArr.push(w0, w1, w3, w0, w3, w2);
+      };
+      if (j === 0) emitEdgeWall(b0P, b0N, t0P, t0N, -1);
+      if (j === count - 1) emitEdgeWall(b1P, b1N, t1P, t1N, 1);
+    }
+  }
+
+  if (idxArr.length === 0) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+  geometry.setIndex(idxArr);
+  return geometry;
+}
+
+function buildPieceFabricGeometry(
+  solved: SolvedPiece,
+  puffScale = 1.0
+): THREE.BufferGeometry | null {
+  if (solved.isOpenRows) {
+    return buildOpenRowsFabricGeometry(solved, puffScale);
+  }
   const posArr: number[] = [];
   const normArr: number[] = [];
   const uvArr: number[] = [];
@@ -131,7 +319,12 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       solved.positions[solved.bottomCapNode * 3 + 1],
       solved.positions[solved.bottomCapNode * 3 + 2]
     );
-    const centerN = new THREE.Vector3(0, -1, 0);
+    const centerN =
+      solved.orientation === 'horizontal'
+        ? new THREE.Vector3(0, 0, 1)
+        : solved.orientation === 'arriba-abajo'
+          ? new THREE.Vector3(0, 1, 0)
+          : new THREE.Vector3(0, -1, 0);
 
     for (let j = 0; j < r0.count; j += 1) {
       const unit = r0.round.stitches[j];
@@ -193,9 +386,9 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       sampleRing(solved, ring, (t0 + t1) * 0.5, topM, topMN);
       sampleRing(solved, ring, t1, topR, topRN);
 
-      // Pronounced sculpted cotton bead relief per stitch (watertight along all shared edges)
+      // Pronounced sculpted cotton/fiber bead relief per stitch (watertight along all shared edges)
       const centerPuff =
-        bodyType === 'bobble'
+        (bodyType === 'bobble'
           ? 0.185
           : bodyType === 'puff'
             ? 0.145
@@ -214,7 +407,7 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
                           bodyType === 'dpa' ||
                           bodyType === 'tpa'
                         ? 0.052
-                        : 0.068;
+                        : 0.068) * puffScale;
 
       const tileIdx = getTileIndex(bodyType, loopMode);
       const cellIndices: number[][] = [
@@ -250,13 +443,13 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
             lift = centerPuff;
           } else if (isEdgeMid) {
             lift =
-              bodyType === 'bobble'
+              (bodyType === 'bobble'
                 ? 0.055
                 : bodyType === 'puff'
                   ? 0.04
                   : bodyType === 'bp'
                     ? -0.015
-                    : 0.022;
+                    : 0.022) * puffScale;
           }
           if (loopMode === 'BLO' && iu === 1 && iv === 0) {
             lift += 0.042;
@@ -296,7 +489,12 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       solved.positions[solved.topCapNode * 3 + 1],
       solved.positions[solved.topCapNode * 3 + 2]
     );
-    const topN = new THREE.Vector3(0, 1, 0);
+    const topN =
+      solved.orientation === 'horizontal'
+        ? new THREE.Vector3(0, 0, -1)
+        : solved.orientation === 'arriba-abajo'
+          ? new THREE.Vector3(0, -1, 0)
+          : new THREE.Vector3(0, 1, 0);
 
     for (let j = 0; j < lastRing.count; j += 1) {
       const unit = lastRing.round.stitches[j];
@@ -329,6 +527,8 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       idxArr.push(ic, i2, iM);
     }
   }
+
+  if (idxArr.length === 0) return null;
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
@@ -428,12 +628,12 @@ function makePieceCacheKey(
   stitchStyle: StitchStyle,
   shapeMode: PieceShapeMode
 ): string {
-  let sig = `${piece.id}|${piece.ribsCount}|${shapeMode}|${visibleCount}|${stitchStyle}`;
+  const orient = piece.orientation ?? 'abajo-arriba';
+  let sig = `${piece.id}|${piece.ribsCount}|${shapeMode}|${orient}|${visibleCount}|${stitchStyle}`;
   for (let i = 0; i < visibleCount; i += 1) {
     const r = piece.rounds[i];
     sig += `|${r.roundNumber}:${r.producedCount}:${r.consumedCount}:${r.loopMode}:${r.colorHex}`;
     if (r.stitches.length > 0) {
-      // Capture structural or inline loop/color variations compactly
       for (let j = 0; j < r.stitches.length; j += 1) {
         const s = r.stitches[j];
         sig += `${s.bodyType[0]}${s.shaping[0]}${s.loopMode[0]}`;
@@ -475,11 +675,14 @@ export class CrochetScene3D {
   private connAxisMat: THREE.MeshBasicMaterial;
   private atlas: CrochetTextureAtlas;
   private currentStyle: StitchStyle = 'X';
+  private currentFiber: YarnFiberId = 'algodon';
+  private currentPuffScale = 1.0;
   private solveCache = new Map<string, SolvedPiece>();
   private rafId: number | null = null;
   private disposed = false;
   private hasFramedOnce = false;
   private lastViewKey = '';
+  private lastIsMultiPiece = true;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -674,20 +877,28 @@ export class CrochetScene3D {
     return solved;
   }
 
-  private applyMaterialOptions(stitchStyle: StitchStyle, hookPreset: HookPresetId) {
-    if (this.currentStyle !== stitchStyle) {
+  private applyMaterialOptions(
+    stitchStyle: StitchStyle,
+    hookPreset: HookPresetId,
+    yarnFiber: YarnFiberId = 'algodon'
+  ) {
+    if (this.currentStyle !== stitchStyle || this.currentFiber !== yarnFiber) {
       this.currentStyle = stitchStyle;
-      this.atlas = getCrochetTextureAtlas(stitchStyle);
+      this.currentFiber = yarnFiber;
+      this.atlas = getCrochetTextureAtlas(stitchStyle, yarnFiber);
       this.fabricMaterial.map = this.atlas.albedoMap;
       this.fabricMaterial.normalMap = this.atlas.normalMap;
       this.fabricMaterial.roughnessMap = this.atlas.roughnessMap;
       this.fabricMaterial.needsUpdate = true;
     }
 
-    const tuning = getHookMaterialTuning(hookPreset);
-    this.fabricMaterial.sheen = tuning.sheen;
-    this.fabricMaterial.sheenRoughness = tuning.sheenRoughness;
-    this.fabricMaterial.normalScale.set(tuning.normalScale, tuning.normalScale);
+    const fiber = YARN_FIBERS[yarnFiber] ?? YARN_FIBERS.algodon;
+    const hookTuning = getHookMaterialTuning(hookPreset);
+    this.currentPuffScale = fiber.stitchPuffScale;
+    this.fabricMaterial.sheen = Math.min(0.55, fiber.sheen * 0.85 + hookTuning.sheen * 0.35);
+    this.fabricMaterial.sheenRoughness = fiber.sheenRoughness;
+    const ns = fiber.normalScale * (hookPreset === '2.5mm' ? 0.9 : hookPreset === '4.0mm' ? 1.12 : 1.0);
+    this.fabricMaterial.normalScale.set(ns, ns);
   }
 
   private clearDynamicContent() {
@@ -736,7 +947,11 @@ export class CrochetScene3D {
   ) {
     if (solved.rings.length === 0) return;
 
-    const geo = buildPieceFabricGeometry(solved);
+    const geo = buildPieceFabricGeometry(solved, this.currentPuffScale);
+    if (!geo || !geo.index || geo.index.count === 0) {
+      geo?.dispose();
+      return;
+    }
     const mat =
       renderMode === 'fabric'
         ? this.fabricMaterial
@@ -872,7 +1087,8 @@ export class CrochetScene3D {
     headVisibleRounds: number,
     headTotalRounds: number,
     eyeStyle: EyeStyle = 'realista',
-    region?: { startY: number; endY: number; maxRadius: number } | null
+    region?: { startY: number; endY: number; maxRadius: number } | null,
+    eyeRowRange?: [number, number] | null
   ) {
     if (
       headTotalRounds === 0 ||
@@ -889,8 +1105,6 @@ export class CrochetScene3D {
     const eyeRadius = isRealistic
       ? Math.max(0.18, regionR * 0.132)
       : Math.max(0.22, regionR * 0.175);
-    const eyeY = baseY + regionH * (isRealistic ? 0.5 : 0.49);
-    const eyeSpreadX = regionR * (isRealistic ? 0.44 : 0.46);
 
     const eyeGeo = new THREE.SphereGeometry(eyeRadius, 24, 20);
     const socketGeo = new THREE.TorusGeometry(eyeRadius * 1.02, eyeRadius * 0.1, 8, 22);
@@ -919,17 +1133,74 @@ export class CrochetScene3D {
       Math.PI * 0.72
     );
 
+    const isHorizontal = solvedHead.orientation === 'horizontal';
+    let eyeY = baseY + regionH * (isRealistic ? 0.5 : 0.49);
+    const eyeSpreadX = regionR * (isRealistic ? 0.44 : 0.46);
+
+    if (!isHorizontal && eyeRowRange && solvedHead.ringAvgY.length > 0) {
+      const i1 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, eyeRowRange[0] - 1));
+      const i2 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, eyeRowRange[1] - 1));
+      const rawRowY = (solvedHead.ringAvgY[i1] + solvedHead.ringAvgY[i2]) * 0.5;
+      eyeY = Math.max(baseY + regionH * 0.22, Math.min(baseY + regionH * 0.82, rawRowY));
+    }
+
     const group = new THREE.Group();
     for (const side of [-1, 1] as const) {
-      const targetAz = Math.asin(Math.min(0.82, eyeSpreadX / Math.max(0.5, regionR)));
-      const anchor = this.sampleParentSurface(solvedHead, eyeY, side * targetAz);
+      let anchorPos: THREE.Vector3;
+      let anchorNorm: THREE.Vector3;
+
+      if (isHorizontal) {
+        // Sample skull node on upper-front brow ridge matching eyeRowRange (or ~42% behind snout tip)
+        let targetZ = solvedHead.centroidZ + regionR * 0.22;
+        if (eyeRowRange && solvedHead.ringAvgZ.length > 0) {
+          const i1 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, eyeRowRange[0] - 1));
+          const i2 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, eyeRowRange[1] - 1));
+          targetZ = (solvedHead.ringAvgZ[i1] + solvedHead.ringAvgZ[i2]) * 0.5;
+        }
+        const targetX = side * regionR * 0.36;
+        const targetY = solvedHead.height * 0.58;
+        let bestIdx = 0;
+        let bestDistSq = Infinity;
+        for (let i = 0; i < solvedHead.nodeCount; i += 1) {
+          const px = solvedHead.positions[i * 3];
+          const py = solvedHead.positions[i * 3 + 1];
+          const pz = solvedHead.positions[i * 3 + 2];
+          if (px * side < 0 || py < solvedHead.height * 0.42) continue;
+          const dx = px - targetX;
+          const dy = (py - targetY) * 0.7;
+          const dz = pz - targetZ;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestIdx = i;
+          }
+        }
+        anchorPos = new THREE.Vector3(
+          solvedHead.positions[bestIdx * 3],
+          solvedHead.positions[bestIdx * 3 + 1],
+          solvedHead.positions[bestIdx * 3 + 2]
+        );
+        anchorNorm = new THREE.Vector3(
+          solvedHead.normals[bestIdx * 3],
+          solvedHead.normals[bestIdx * 3 + 1],
+          solvedHead.normals[bestIdx * 3 + 2]
+        )
+          .lerp(new THREE.Vector3(side * 0.24, 0.22, 0.94), 0.55)
+          .normalize();
+      } else {
+        const targetAz = Math.asin(Math.min(0.82, eyeSpreadX / Math.max(0.5, regionR)));
+        const anchor = this.sampleParentSurface(solvedHead, eyeY, side * targetAz);
+        anchorPos = anchor.pos;
+        anchorNorm = anchor.norm;
+      }
+
       const eyeGroup = new THREE.Group();
       eyeGroup.position
-        .copy(anchor.pos)
-        .addScaledVector(anchor.norm, eyeRadius * (isRealistic ? 0.14 : 0.24));
+        .copy(anchorPos)
+        .addScaledVector(anchorNorm, eyeRadius * (isRealistic ? 0.14 : 0.24));
       const q = new THREE.Quaternion().setFromUnitVectors(
         new THREE.Vector3(0, 0, 1),
-        anchor.norm
+        anchorNorm
       );
       eyeGroup.quaternion.copy(q);
 
@@ -943,7 +1214,6 @@ export class CrochetScene3D {
       eyeGroup.add(eye);
 
       if (isRealistic) {
-        // Subtle dark stitch-socket rim behind glossy safety eye dome
         const socket = new THREE.Mesh(socketGeo, this.eyeSocketMaterial);
         socket.position.set(0, 0, -eyeRadius * 0.04);
         eyeGroup.add(socket);
@@ -979,6 +1249,451 @@ export class CrochetScene3D {
     }
 
     group.applyMatrix4(headMatrix);
+    this.contentGroup.add(group);
+  }
+
+  private addSafetyNose(
+    headMatrix: THREE.Matrix4,
+    solvedHead: SolvedPiece,
+    piece: ParsedPiece,
+    visibleRounds: number
+  ) {
+    if (visibleRounds < Math.max(2, Math.floor(piece.rounds.length * 0.35))) return;
+    const isHorizontal = solvedHead.orientation === 'horizontal';
+    if (!piece.noseRowRange && !isHorizontal) return;
+
+    const rScale = Math.max(0.24, solvedHead.maxRadius * 0.16);
+    let anchorPos: THREE.Vector3;
+    let anchorNorm: THREE.Vector3;
+
+    if (isHorizontal) {
+      let targetZ = -Infinity;
+      for (let r = 0; r < Math.min(4, solvedHead.ringAvgZ.length); r += 1) {
+        if (solvedHead.ringAvgZ[r] > targetZ) targetZ = solvedHead.ringAvgZ[r];
+      }
+      if (piece.noseRowRange && solvedHead.ringAvgZ.length > 0) {
+        const i1 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, piece.noseRowRange[0] - 1));
+        const i2 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, piece.noseRowRange[1] - 1));
+        targetZ = Math.max(targetZ * 0.92, (solvedHead.ringAvgZ[i1] + solvedHead.ringAvgZ[i2]) * 0.5);
+      }
+      // Find frontmost snout tip node near midline
+      let bestIdx = 0;
+      let bestScore = -Infinity;
+      for (let i = 0; i < solvedHead.nodeCount; i += 1) {
+        const px = solvedHead.positions[i * 3];
+        const py = solvedHead.positions[i * 3 + 1];
+        const pz = solvedHead.positions[i * 3 + 2];
+        const score = pz - Math.abs(px) * 1.4 - Math.abs(py - solvedHead.height * 0.44) * 0.6;
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      anchorPos = new THREE.Vector3(
+        solvedHead.positions[bestIdx * 3] * 0.25,
+        solvedHead.positions[bestIdx * 3 + 1] + rScale * 0.18,
+        Math.max(solvedHead.positions[bestIdx * 3 + 2], targetZ * 0.95)
+      );
+      anchorNorm = new THREE.Vector3(0, 0.12, 0.99).normalize();
+    } else {
+      let noseY = solvedHead.height * 0.42;
+      if (piece.noseRowRange && solvedHead.ringAvgY.length > 0) {
+        const i1 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, piece.noseRowRange[0] - 1));
+        const i2 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, piece.noseRowRange[1] - 1));
+        noseY = (solvedHead.ringAvgY[i1] + solvedHead.ringAvgY[i2]) * 0.5;
+      }
+      const s = this.sampleParentSurface(solvedHead, noseY, 0);
+      anchorPos = s.pos;
+      anchorNorm = s.norm;
+    }
+
+    const noseGroup = new THREE.Group();
+    noseGroup.position.copy(anchorPos).addScaledVector(anchorNorm, rScale * 0.22);
+    noseGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), anchorNorm);
+
+    const noseMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(piece.noseColorHex ?? '#16161A'),
+      roughness: 0.16,
+      metalness: 0.05,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.14,
+    });
+    const noseGeo = new THREE.SphereGeometry(rScale, 20, 16);
+    const noseMesh = new THREE.Mesh(noseGeo, noseMat);
+    noseMesh.scale.set(1.28, 0.92, 0.78);
+    noseMesh.castShadow = true;
+    noseGroup.add(noseMesh);
+
+    const shineGeo = new THREE.SphereGeometry(rScale * 0.2, 8, 8);
+    const shine = new THREE.Mesh(shineGeo, this.catchlightMaterial);
+    shine.position.set(rScale * 0.3, rScale * 0.24, rScale * 0.68);
+    noseGroup.add(shine);
+
+    noseGroup.applyMatrix4(headMatrix);
+    this.contentGroup.add(noseGroup);
+  }
+
+  private addFloralCrown(
+    piece: ParsedPiece,
+    visibleCount: number,
+    parentFull: SolvedPiece,
+    parentMatrix: THREE.Matrix4,
+    conn: ResolvedPieceConnection,
+    renderMode: RenderMode,
+    layerIndex: number,
+    puffScale: number
+  ) {
+    if (visibleCount <= 0 || piece.rounds.length === 0) return;
+
+    const qty = Math.max(6, Math.min(36, piece.quantity > 1 ? piece.quantity : 12));
+    const mat =
+      renderMode === 'fabric'
+        ? this.fabricMaterial
+        : renderMode === 'connections'
+          ? this.xrayMaterial
+          : this.ghostMaterial;
+    const baseHex = piece.rounds[0]?.colorHex ?? '#F9CE3B';
+    const baseColor = new THREE.Color(baseHex);
+    const shadeColor = baseColor.clone().multiplyScalar(0.84);
+    const tipColor = baseColor.clone().multiplyScalar(1.06);
+
+    // Derive petal length/width generically from the round's stitch count (e.g. 15 vs 19)
+    const stCount = Math.max(
+      7,
+      piece.rounds[piece.rounds.length - 1]?.producedCount ?? 15
+    );
+    const basePetalLen = Math.min(
+      parentFull.maxRadius * 1.15,
+      Math.max(parentFull.maxRadius * 0.48, 0.8 + stCount * 0.095 + layerIndex * 0.42)
+    );
+    const basePetalW = Math.max(0.45, basePetalLen * 0.38);
+    const innerR = Math.max(0.65, parentFull.maxRadius * (0.76 + layerIndex * 0.06));
+    const centerY = conn.heightRatio * parentFull.height;
+    const centerZ = parentFull.centroidZ - (0.35 + layerIndex * 0.38);
+    const halfT = 0.095 * (0.85 + 0.15 * puffScale);
+
+    const posArr: number[] = [];
+    const normArr: number[] = [];
+    const uvArr: number[] = [];
+    const colArr: number[] = [];
+    const idxArr: number[] = [];
+    const tmpColor = new THREE.Color();
+
+    const pushV = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: THREE.Color) => {
+      const idx = posArr.length / 3;
+      posArr.push(p.x, p.y, p.z);
+      normArr.push(n.x, n.y, n.z);
+      uvArr.push(u, v);
+      colArr.push(c.r, c.g, c.b);
+      return idx;
+    };
+
+    const segs = 4;
+    const angleOffset = layerIndex * (Math.PI / qty);
+
+    for (let q = 0; q < qty; q += 1) {
+      const ang = (q / qty) * Math.PI * 2 + angleOffset;
+      const dir = new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0);
+      const perp = new THREE.Vector3(-Math.sin(ang), Math.cos(ang), 0);
+      const cupBack = -0.14 - layerIndex * 0.14;
+
+      const emitFace = (signZ: 1 | -1) => {
+        const ringsIdx: number[][] = [];
+        const faceN = new THREE.Vector3(0, 0, signZ);
+        for (let s = 0; s <= segs; s += 1) {
+          const t = s / segs;
+          const dist = innerR + t * basePetalLen;
+          // Almond/picot petal profile tapering sharply to tip at t = 1
+          const wProfile =
+            t < 0.25
+              ? 0.55 + (t / 0.25) * 0.45
+              : Math.max(0.06, Math.sin(Math.PI * (0.15 + 0.85 * (1 - t))) * 1.05);
+          const halfW = basePetalW * 0.5 * wProfile;
+          const zCurve = centerZ + t * t * cupBack + signZ * halfT * (1 - t * 0.55);
+          const ridge = signZ * (0.045 * puffScale) * (1 - t * 0.5);
+
+          tmpColor.copy(shadeColor).lerp(tipColor, t);
+          const cP = new THREE.Vector3(
+            parentFull.centroidX + dir.x * dist,
+            centerY + dir.y * dist,
+            zCurve + ridge
+          );
+          const lP = cP.clone().addScaledVector(perp, -halfW).add(new THREE.Vector3(0, 0, -ridge));
+          const rP = cP.clone().addScaledVector(perp, halfW).add(new THREE.Vector3(0, 0, -ridge));
+          const [u0, v0] = mapAtlasUV(1, 0.1, t);
+          const [uM, vM] = mapAtlasUV(1, 0.5, t);
+          const [u1, v1] = mapAtlasUV(1, 0.9, t);
+
+          const il = pushV(lP, faceN, u0, v0, tmpColor);
+          const im = pushV(cP, faceN, uM, vM, tmpColor.clone().multiplyScalar(1.04));
+          const ir = pushV(rP, faceN, u1, v1, tmpColor);
+          ringsIdx.push([il, im, ir]);
+        }
+
+        for (let s = 0; s < segs; s += 1) {
+          const a = ringsIdx[s];
+          const b = ringsIdx[s + 1];
+          if (signZ === 1) {
+            idxArr.push(a[0], a[1], b[1], a[0], b[1], b[0]);
+            idxArr.push(a[1], a[2], b[2], a[1], b[2], b[1]);
+          } else {
+            idxArr.push(a[0], b[1], a[1], a[0], b[0], b[1]);
+            idxArr.push(a[1], b[2], a[2], a[1], b[1], b[2]);
+          }
+        }
+      };
+
+      emitFace(1);
+      emitFace(-1);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, mat);
+    if (renderMode === 'fabric') {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+    mesh.applyMatrix4(parentMatrix);
+    this.contentGroup.add(mesh);
+  }
+
+  private addHairWig(
+    piece: ParsedPiece,
+    visibleCount: number,
+    parentFull: SolvedPiece,
+    parentMatrix: THREE.Matrix4,
+    renderMode: RenderMode
+  ) {
+    if (visibleCount <= 0 || piece.rounds.length === 0) return;
+
+    const mat =
+      renderMode === 'fabric'
+        ? this.fabricMaterial
+        : renderMode === 'connections'
+          ? this.xrayMaterial
+          : this.ghostMaterial;
+    const baseHex = piece.rounds[0]?.colorHex ?? '#F9F4EC';
+    const baseColor = new THREE.Color(baseHex);
+    const group = new THREE.Group();
+
+    const headR = Math.max(0.8, parentFull.maxRadius);
+    const headH = Math.max(1.2, parentFull.height);
+    const cx = parentFull.centroidX;
+    const cy = headH * 0.54;
+    const cz = parentFull.centroidZ;
+
+    // 1. Snug crocheted hair cap covering upper crown & back of skull (zero bald gaps)
+    const capGeo = new THREE.SphereGeometry(headR * 1.055, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.68);
+    const capPos = capGeo.attributes.position as THREE.BufferAttribute;
+    const capUv = capGeo.attributes.uv as THREE.BufferAttribute;
+    const capCols = new Float32Array(capPos.count * 3);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < capPos.count; i += 1) {
+      let x = capPos.getX(i);
+      let y = capPos.getY(i);
+      let z = capPos.getZ(i);
+      // Scale Y to match real crocheted head aspect ratio
+      y *= (headH * 0.56) / Math.max(0.5, headR);
+      // Push lower front brim upward above eyes so face stays unobstructed
+      if (z > 0.1 * headR && y < headH * 0.18) {
+        const frontLift = (z / headR) * (headH * 0.24);
+        y += frontLift;
+      }
+      // Subtle crocheted rib texture around cap
+      const wave = 0.03 * Math.sin(Math.atan2(z, x) * 14);
+      x *= 1 + wave;
+      z *= 1 + wave;
+      capPos.setXYZ(i, x, y, z);
+
+      const u = capUv.getX(i) * 8;
+      const v = capUv.getY(i) * 4;
+      const [au, av] = mapAtlasUV(0, ((u % 1) + 1) % 1, ((v % 1) + 1) % 1);
+      capUv.setXY(i, au, av);
+
+      tmp.copy(baseColor).multiplyScalar(0.92 + 0.1 * (y / Math.max(0.5, headH * 0.5)));
+      capCols[i * 3] = tmp.r;
+      capCols[i * 3 + 1] = tmp.g;
+      capCols[i * 3 + 2] = tmp.b;
+    }
+    capGeo.setAttribute('color', new THREE.BufferAttribute(capCols, 3));
+    capGeo.computeVertexNormals();
+    const capMesh = new THREE.Mesh(capGeo, mat);
+    capMesh.position.set(cx, cy, cz - headR * 0.04);
+    if (renderMode === 'fabric') {
+      capMesh.castShadow = true;
+      capMesh.receiveShadow = true;
+    }
+    group.add(capMesh);
+
+    // 2. Layered crocheted spiky hair strands framing crown, bangs, and temples
+    const strandCount = Math.max(
+      9,
+      Math.min(18, piece.quantity > 1 ? piece.quantity : Math.round(piece.totalStitchesPerUnit / 24))
+    );
+    const makeStrand = (
+      start: THREE.Vector3,
+      dir: THREE.Vector3,
+      len: number,
+      width: number,
+      shade: number
+    ) => {
+      const geo = new THREE.ConeGeometry(width, len, 6, 3);
+      geo.translate(0, len * 0.48, 0);
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      const cols = new Float32Array(geo.attributes.position.count * 3);
+      tmp.copy(baseColor).multiplyScalar(shade);
+      for (let i = 0; i < uv.count; i += 1) {
+        const [au, av] = mapAtlasUV(0, uv.getX(i), uv.getY(i));
+        uv.setXY(i, au, av);
+        cols[i * 3] = tmp.r;
+        cols[i * 3 + 1] = tmp.g;
+        cols[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(start);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      m.scale.set(1.2, 1, 0.52);
+      if (renderMode === 'fabric') {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+      group.add(m);
+    };
+
+    // Crown starburst spikes fanning upward & outward
+    for (let i = 0; i < strandCount; i += 1) {
+      const az = (i / strandCount) * Math.PI * 2;
+      const isFront = Math.cos(az) > 0.25;
+      const root = new THREE.Vector3(
+        cx + Math.sin(az) * headR * 0.52,
+        headH * 0.86,
+        cz + Math.cos(az) * headR * 0.46
+      );
+      const tipDir = new THREE.Vector3(
+        Math.sin(az) * (isFront ? 0.65 : 0.85),
+        isFront ? 0.72 : 0.82,
+        Math.cos(az) * (isFront ? 0.55 : 0.7)
+      );
+      makeStrand(
+        root,
+        tipDir,
+        headR * (0.58 + (i % 3) * 0.14),
+        headR * 0.23,
+        0.95 + (i % 2) * 0.08
+      );
+    }
+
+    // Front bangs & side temple locks draping gently downward to frame forehead
+    const bangAngles = [-0.78, -0.45, -0.18, 0.15, 0.46, 0.8];
+    for (let i = 0; i < bangAngles.length; i += 1) {
+      const az = bangAngles[i];
+      const s = this.sampleParentSurface(parentFull, headH * 0.78, az);
+      const start = s.pos.clone().addScaledVector(s.norm, 0.12);
+      const isSide = Math.abs(az) > 0.6;
+      const dir = new THREE.Vector3(Math.sin(az) * 0.35, isSide ? -0.9 : -0.68, Math.cos(az) * 0.45);
+      makeStrand(start, dir, headR * (isSide ? 0.78 : 0.56), headR * 0.2, 0.96);
+    }
+
+    group.applyMatrix4(parentMatrix);
+    this.contentGroup.add(group);
+  }
+
+  private addGlasses(
+    piece: ParsedPiece,
+    visibleCount: number,
+    parentFull: SolvedPiece,
+    parentMatrix: THREE.Matrix4,
+    conn: ResolvedPieceConnection,
+    renderMode: RenderMode
+  ) {
+    if (visibleCount <= 0 || piece.rounds.length === 0) return;
+
+    const frameHex = piece.rounds[0]?.colorHex ?? '#1F1F22';
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(frameHex),
+      roughness: 0.38,
+      metalness: 0.28,
+      transparent: renderMode !== 'fabric',
+      opacity: renderMode === 'fabric' ? 1.0 : 0.55,
+    });
+    const lensMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#14161D'),
+      roughness: 0.12,
+      metalness: 0.25,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      transparent: true,
+      opacity: 0.88,
+    });
+
+    const headR = Math.max(0.6, parentFull.maxRadius);
+    const eyeY = conn.heightRatio * parentFull.height;
+    const spreadX = headR * 0.42;
+    const lensR = Math.max(0.28, headR * 0.24);
+    const rimT = Math.max(0.045, lensR * 0.14);
+
+    const group = new THREE.Group();
+    const lensPositions: THREE.Vector3[] = [];
+    const lensGeo = new THREE.CylinderGeometry(lensR, lensR, 0.07, 24);
+    lensGeo.rotateX(Math.PI / 2);
+    const rimGeo = new THREE.TorusGeometry(lensR, rimT, 10, 26);
+
+    for (const side of [-1, 1] as const) {
+      const targetAz = Math.asin(Math.min(0.75, spreadX / headR));
+      const surf = this.sampleParentSurface(parentFull, eyeY, side * targetAz);
+      const pos = surf.pos.clone().addScaledVector(surf.norm, Math.max(0.22, lensR * 0.42));
+      lensPositions.push(pos);
+
+      const lg = new THREE.Group();
+      lg.position.copy(pos);
+      lg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), surf.norm);
+
+      const lens = new THREE.Mesh(lensGeo, lensMat);
+      lens.castShadow = true;
+      lg.add(lens);
+      const rim = new THREE.Mesh(rimGeo, frameMat);
+      rim.castShadow = true;
+      lg.add(rim);
+      group.add(lg);
+
+      // Thin side temple tucking neatly backward along head flank
+      const sideSurf = this.sampleParentSurface(parentFull, eyeY, side * Math.PI * 0.5);
+      const templeStart = pos.clone().add(new THREE.Vector3(side * lensR * 0.96, 0, -0.02));
+      const templeEnd = sideSurf.pos.clone().addScaledVector(sideSurf.norm, 0.04);
+      const tVec = templeEnd.clone().sub(templeStart);
+      const tLen = tVec.length();
+      if (tLen > 0.1) {
+        const templeGeo = new THREE.CylinderGeometry(rimT * 0.72, rimT * 0.72, tLen, 8);
+        const temple = new THREE.Mesh(templeGeo, frameMat);
+        temple.position.copy(templeStart).addScaledVector(tVec, 0.5);
+        temple.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tVec.normalize());
+        group.add(temple);
+      }
+    }
+
+    // Center bridge connecting both lenses
+    if (lensPositions.length === 2) {
+      const pL = lensPositions[0];
+      const pR = lensPositions[1];
+      const bridgeVec = pR.clone().sub(pL);
+      const bLen = Math.max(0.15, bridgeVec.length() - lensR * 1.65);
+      const bridgeGeo = new THREE.CylinderGeometry(rimT * 0.85, rimT * 0.85, bLen, 8);
+      bridgeGeo.rotateZ(Math.PI / 2);
+      const bridge = new THREE.Mesh(bridgeGeo, frameMat);
+      bridge.position.copy(pL).lerp(pR, 0.5);
+      bridge.position.z += 0.04;
+      group.add(bridge);
+    }
+
+    group.applyMatrix4(parentMatrix);
     this.contentGroup.add(group);
   }
 
@@ -1226,10 +1941,14 @@ export class CrochetScene3D {
     this.contentGroup.add(group);
   }
 
-  public update(pattern: ParsedPattern, options: SceneUpdateOptions) {
-    if (this.disposed) return;
+  public update(pattern: ParsedPattern, options: SceneUpdateOptions): { sceneHeightUnits: number } {
+    if (this.disposed) return { sceneHeightUnits: 0 };
 
-    this.applyMaterialOptions(options.stitchStyle, options.hookPreset);
+    this.applyMaterialOptions(
+      options.stitchStyle,
+      options.hookPreset,
+      options.yarnFiber ?? 'algodon'
+    );
     this.clearDynamicContent();
 
     const graph = resolveAssemblyGraph(pattern);
@@ -1253,8 +1972,10 @@ export class CrochetScene3D {
             visibleRounds.length,
             piece.rounds.length,
             options.eyeStyle,
-            fullSolved.headRegion
+            fullSolved.headRegion,
+            piece.eyeRowRange
           );
+          this.addSafetyNose(identity, fullSolved, piece, visibleRounds.length);
         }
       }
     } else {
@@ -1336,6 +2057,7 @@ export class CrochetScene3D {
       };
 
       const worldMatricesById = new Map<string, THREE.Matrix4>();
+      const crownLayerByParent = new Map<string, number>();
       const localOrigin = new THREE.Vector3();
 
       const degToRad = (deg: number) => (deg * Math.PI) / 180;
@@ -1351,13 +2073,11 @@ export class CrochetScene3D {
           const legEntry = entriesById.get(legsBelow[0].pieceId);
           if (legEntry) {
             if (legsBelow[0].joinType === 'sentado') {
-              // Seated character rests squarely on the table with feet projecting forward
               rootElevation = 0.04;
             } else {
               const qty = legEntry.piece.quantity;
               const angleRad = degToRad(legsBelow[0].angleDeg);
               if (qty >= 3 && qty !== 4) {
-                // Radial splayed tentacles/roots: lift parent by vertical projection minus tuck
                 rootElevation = Math.max(
                   legEntry.full.maxRadius * 0.9,
                   legEntry.full.height *
@@ -1415,8 +2135,10 @@ export class CrochetScene3D {
                 entry.visibleCount,
                 entry.piece.rounds.length,
                 options.eyeStyle,
-                entry.full.headRegion
+                entry.full.headRegion,
+                entry.piece.eyeRowRange
               );
+              this.addSafetyNose(qMat, entry.full, entry.piece, entry.visibleCount);
             }
           }
           continue;
@@ -1448,6 +2170,51 @@ export class CrochetScene3D {
           continue;
         }
 
+        // Generic radial floral crown / sunflower halo / lion mane layers
+        if (conn.shapeMode === 'corona-floral') {
+          const layerIdx = crownLayerByParent.get(parentEntry.piece.id) ?? 0;
+          crownLayerByParent.set(parentEntry.piece.id, layerIdx + 1);
+          this.addFloralCrown(
+            entry.piece,
+            entry.visibleCount,
+            pFull,
+            parentMatrix,
+            conn,
+            options.renderMode,
+            layerIdx,
+            this.currentPuffScale
+          );
+          worldMatricesById.set(conn.pieceId, parentMatrix.clone());
+          if (options.renderMode === 'connections') {
+            const cWorld = pLocalToWorld(
+              new THREE.Vector3(pFull.centroidX, conn.heightRatio * pFull.height, pFull.centroidZ)
+            );
+            this.addConnectionMarker(cWorld, cWorld.clone().add(new THREE.Vector3(0, 0, -0.5)), false);
+          }
+          continue;
+        }
+
+        // Generic crocheted hair wig & spiky layered bangs
+        if (conn.shapeMode === 'peluca') {
+          this.addHairWig(entry.piece, entry.visibleCount, pFull, parentMatrix, options.renderMode);
+          worldMatricesById.set(conn.pieceId, parentMatrix.clone());
+          continue;
+        }
+
+        // Generic front glasses / sunglasses with bridge and side temples
+        if (conn.shapeMode === 'gafas') {
+          this.addGlasses(
+            entry.piece,
+            entry.visibleCount,
+            pFull,
+            parentMatrix,
+            conn,
+            options.renderMode
+          );
+          worldMatricesById.set(conn.pieceId, parentMatrix.clone());
+          continue;
+        }
+
         // ZONE: abajo (sentado horizontal forward, 1 centered, 2 biped, 4 quadruped, 3+/8 radial)
         if (conn.zone === 'abajo') {
           const qty = entry.piece.quantity;
@@ -1456,19 +2223,33 @@ export class CrochetScene3D {
 
           if (conn.joinType === 'sentado') {
             const halfThick = entry.full.maxRadius * (conn.shapeMode === 'plana' ? 0.42 : 0.72);
+            const lowerSurf = this.sampleParentSurface(
+              pFull,
+              Math.max(0.2, halfThick * 1.2),
+              Math.PI / 2
+            );
+            const lowerR = Math.max(
+              0.65,
+              Math.hypot(lowerSurf.pos.x - pFull.centroidX, lowerSurf.pos.z - pFull.centroidZ)
+            );
+            // Separate seated hind paws respecting their real outer radius so they never collide at belly center
+            const sepAz = Math.max(
+              0.54,
+              Math.min(1.02, (entry.full.maxRadius * 1.18) / lowerR)
+            );
             const placements: Array<{ sx: number; sz: number; yaw: number }> =
               qty === 1
                 ? [{ sx: 0, sz: 1, yaw: 0 }]
                 : qty === 4
                   ? [
-                      { sx: -1, sz: 1, yaw: -degToRad(conn.angleDeg) },
-                      { sx: 1, sz: 1, yaw: degToRad(conn.angleDeg) },
+                      { sx: -1, sz: 1, yaw: -degToRad(Math.max(12, conn.angleDeg)) },
+                      { sx: 1, sz: 1, yaw: degToRad(Math.max(12, conn.angleDeg)) },
                       { sx: -1, sz: -1, yaw: Math.PI + degToRad(conn.angleDeg) },
                       { sx: 1, sz: -1, yaw: Math.PI - degToRad(conn.angleDeg) },
                     ]
                   : [
-                      { sx: -1, sz: 1, yaw: -degToRad(conn.angleDeg) },
-                      { sx: 1, sz: 1, yaw: degToRad(conn.angleDeg) },
+                      { sx: -1, sz: 1, yaw: -degToRad(Math.max(16, conn.angleDeg)) },
+                      { sx: 1, sz: 1, yaw: degToRad(Math.max(16, conn.angleDeg)) },
                     ];
 
             for (let q = 0; q < placements.length; q += 1) {
@@ -1476,7 +2257,7 @@ export class CrochetScene3D {
               const heelSurf = this.sampleParentSurface(
                 pFull,
                 Math.max(0.18, halfThick * 1.15),
-                pl.sx * 0.44 + (pl.sz < 0 ? Math.PI : 0)
+                pl.sx * sepAz + (pl.sz < 0 ? Math.PI : 0)
               );
               const outH = new THREE.Vector3(
                 heelSurf.pos.x - pFull.centroidX,
@@ -1485,7 +2266,7 @@ export class CrochetScene3D {
               ).normalize();
               const heelLocal = heelSurf.pos
                 .clone()
-                .addScaledVector(outH, -entry.full.height * Math.max(0.18, conn.insertDepth * 0.7));
+                .addScaledVector(outH, -entry.full.height * Math.max(0.18, conn.insertDepth * 0.65));
               const pRef = pLocalToWorld(heelLocal);
               const anchorWorld = new THREE.Vector3(pRef.x, halfThick + 0.01, pRef.z);
               const quat = new THREE.Quaternion().setFromEuler(
@@ -1510,7 +2291,12 @@ export class CrochetScene3D {
               this.addConnectionMarker(parentBottomWorld, topWorld, false);
             }
           } else if (qty === 2) {
-            const spreadX = Math.max(entry.full.maxRadius * 1.05, pFull.maxRadius * 0.48);
+            // Use upper thigh rim radius so wide boots stay tucked cleanly under hips without robot spread
+            const thighR = Math.max(0.25, entry.full.topRingRadius);
+            const spreadX = Math.max(
+              thighR * 1.05,
+              Math.min(pFull.maxRadius * 0.46, entry.full.maxRadius * 0.96)
+            );
             const firstMat = makeTransform([-spreadX, 0, 0.06], [0.03, 0, degToRad(conn.angleDeg)]);
             worldMatricesById.set(conn.pieceId, firstMat);
             for (const side of [-1, 1] as const) {
@@ -1547,7 +2333,6 @@ export class CrochetScene3D {
               }
             }
           } else {
-            // Radial ring (e.g. octopus ×8 tentacles, jellyfish, spider legs)
             const tilt = degToRad(Math.max(12, conn.angleDeg));
             const attachLocalY = Math.max(entry.full.maxRadius * 0.35, pEffectiveH * 0.14);
             const sink = entry.full.height * conn.insertDepth * 0.55;
@@ -1556,7 +2341,6 @@ export class CrochetScene3D {
               const surf = this.sampleParentSurface(pFull, attachLocalY, az);
               const worldSurf = pLocalToWorld(surf.pos);
               const radialHorizontal = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
-              // Pull open rim slightly inward toward lower parent perimeter so tentacles never float
               const targetRimLocal = radialHorizontal
                 .clone()
                 .multiplyScalar(Math.min(pFull.maxRadius * 0.62, Math.hypot(surf.pos.x, surf.pos.z) * 0.92));
@@ -1568,7 +2352,6 @@ export class CrochetScene3D {
                 Math.sin(tilt) * radialHorizontal.z
               ).normalize();
               const anchorWorld = rimWorld.clone().addScaledVector(tipDir, -sink);
-              // Local (0, -1, 0) goes from open rim (0, h, 0) toward closed tip (0, 0, 0)
               const quat = new THREE.Quaternion().setFromUnitVectors(
                 new THREE.Vector3(0, -1, 0),
                 tipDir
@@ -1579,6 +2362,45 @@ export class CrochetScene3D {
               if (options.renderMode === 'connections') {
                 this.addConnectionMarker(worldSurf, anchorWorld, false);
               }
+            }
+          }
+          continue;
+        }
+
+        // ZONE: frente-abajo (Seated quadruped front legs planted forward on table)
+        if (conn.zone === 'frente-abajo') {
+          const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 1 ? [0] : [-1, 1];
+          const attachLocalY = Math.max(
+            entry.full.height * 0.72,
+            Math.min(pEffectiveH * 0.78, conn.heightRatio * pEffectiveH)
+          );
+          for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
+            const side = sides[sIdx];
+            const az = side * 0.42;
+            const surf = this.sampleParentSurface(pFull, attachLocalY, az);
+            const worldSurf = pLocalToWorld(surf.pos);
+            // Compute floor-contacting tilt so front paws rest neatly on y = 0 ahead of chest
+            const targetFootX = worldSurf.x + side * entry.full.maxRadius * 0.3;
+            const targetFootZ = worldSurf.z + Math.max(0.85, entry.full.height * 0.32);
+            const shoulderWorld = new THREE.Vector3(
+              worldSurf.x,
+              Math.max(entry.full.height * 0.85, Math.min(worldSurf.y, entry.full.height * 0.98)),
+              worldSurf.z - 0.18
+            );
+            const legVec = new THREE.Vector3(
+              targetFootX - shoulderWorld.x,
+              Math.max(0.05, entry.full.maxRadius * 0.25) - shoulderWorld.y,
+              targetFootZ - shoulderWorld.z
+            ).normalize();
+            const quat = new THREE.Quaternion().setFromUnitVectors(
+              new THREE.Vector3(0, -1, 0),
+              legVec
+            );
+            const cMat = makeQuatAnchoredTransform(shoulderWorld, quat, [0, entry.full.height, 0]);
+            if (sIdx === 0) worldMatricesById.set(conn.pieceId, cMat);
+            this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(worldSurf, shoulderWorld, false);
             }
           }
           continue;
@@ -1603,11 +2425,11 @@ export class CrochetScene3D {
               n.parentId === conn.parentId &&
               n.zone === 'arriba' &&
               n.pieceId !== conn.pieceId &&
-              n.shapeMode !== 'plana'
+              n.shapeMode !== 'plana' &&
+              n.shapeMode !== 'hoja'
           );
 
-          // Generic flat top accessory offset to the side when another piece occupies top center
-          if (conn.shapeMode === 'plana' && centerTopSibling) {
+          if ((conn.shapeMode === 'plana' || conn.shapeMode === 'hoja') && centerTopSibling) {
             const siblingEntry = entriesById.get(centerTopSibling.pieceId);
             const siblingRadius = siblingEntry ? siblingEntry.full.maxRadius : 0.36;
             const offsetX = Math.max(0.32, siblingRadius * 1.15);
@@ -1701,8 +2523,10 @@ export class CrochetScene3D {
               entry.visibleCount,
               entry.piece.rounds.length,
               options.eyeStyle,
-              entry.full.headRegion
+              entry.full.headRegion,
+              entry.piece.eyeRowRange
             );
+            this.addSafetyNose(cMat, entry.full, entry.piece, entry.visibleCount);
           }
 
           if (options.renderMode === 'connections') {
@@ -1718,29 +2542,49 @@ export class CrochetScene3D {
           continue;
         }
 
-        // ZONE: lados (Arms/flippers or flat ears/wings/fins driven purely by shapeMode)
-        if (conn.zone === 'lados') {
+        // ZONES: lados, lado-izq, lado-der (Arms, wings, upright leaves, asymmetric poses)
+        if (conn.zone === 'lados' || conn.zone === 'lado-izq' || conn.zone === 'lado-der') {
           const targetLocalY = conn.heightRatio * pEffectiveH;
-          const sides: Array<-1 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [1];
+          const sides: Array<-1 | 1> =
+            conn.zone === 'lado-izq'
+              ? [-1]
+              : conn.zone === 'lado-der'
+                ? [1]
+                : entry.piece.quantity === 2
+                  ? [-1, 1]
+                  : [1];
           for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
             const side = sides[sIdx];
             const az = side * (Math.PI / 2);
             const surf = this.sampleParentSurface(pFull, targetLocalY, az);
             const worldSurf = pLocalToWorld(surf.pos);
             const worldNorm = pNormToWorld(surf.norm);
-            const sink = entry.full.height * conn.insertDepth * 0.28;
-            const anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
 
-            let rot: [number, number, number];
-            if (conn.shapeMode === 'plana') {
-              // Flat ears / wings / fins fan outward & upward, front face toward +Z
-              rot = [0.08, -side * 0.12, side * (Math.PI / 2 + degToRad(conn.angleDeg))];
+            let cMat: THREE.Matrix4;
+            let anchorWorld: THREE.Vector3;
+
+            if (conn.shapeMode === 'hoja') {
+              // Upright leaf sprouts gracefully upward & outward from stem base [0, 0, 0]
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -0.05);
+              const rot: [number, number, number] = [
+                0.08,
+                -side * 0.16,
+                -side * degToRad(Math.max(24, conn.angleDeg)),
+              ];
+              cMat = makeAnchoredTransform(anchorWorld, rot, [0, 0, 0]);
             } else {
-              // Cylindrical or pinched-shoulder limbs hang downward & outward
-              rot = [-0.14, 0, side * degToRad(conn.angleDeg)];
+              const sink = entry.full.height * conn.insertDepth * 0.28;
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
+
+              let rot: [number, number, number];
+              if (conn.shapeMode === 'plana' || conn.shapeMode === 'filas') {
+                rot = [0.08, -side * 0.12, side * (Math.PI / 2 + degToRad(conn.angleDeg))];
+              } else {
+                rot = [-0.14, 0, side * degToRad(conn.angleDeg)];
+              }
+              cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
             }
 
-            const cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
             if (sIdx === 0) {
               worldMatricesById.set(conn.pieceId, cMat);
             }
@@ -1753,32 +2597,45 @@ export class CrochetScene3D {
           continue;
         }
 
-        // ZONE: superior-lados (Horns, antennae, ossicones on upper crown)
+        // ZONE: superior-lados (Horns, antennae, ossicones, flat dog/cat/bear ears on upper crown)
         if (conn.zone === 'superior-lados') {
           const targetLocalY = conn.heightRatio * pEffectiveH;
           const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [0];
+          const isHorizHead = pFull.orientation === 'horizontal';
+          const isEar = conn.role === 'ear' || conn.shapeMode === 'filas';
           for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
             const side = sides[sIdx];
-            const xOffset = side * pFull.maxRadius * 0.34;
+            const xOffset = side * pFull.maxRadius * (isEar ? 0.62 : 0.34);
             const az =
-              side === 0 ? 0 : Math.asin(Math.min(0.85, xOffset / Math.max(0.4, pFull.maxRadius)));
+              side === 0 ? 0 : Math.asin(Math.min(0.85, Math.abs(xOffset) / Math.max(0.4, pFull.maxRadius))) * side;
             const surf = this.sampleParentSurface(pFull, targetLocalY, az);
-            // Clamp crown anchor near top surface so appendages sit firmly on the crown
+            const crownZ = isHorizHead ? pFull.centroidZ - pFull.maxRadius * 0.22 : -0.06;
             const crownLocal = new THREE.Vector3(
               xOffset,
-              Math.max(surf.pos.y, pFull.height * 0.91),
-              -0.06
+              Math.max(surf.pos.y, pFull.height * (isHorizHead ? 0.84 : isEar ? 0.86 : 0.91)),
+              crownZ
             );
             const worldSurf = pLocalToWorld(crownLocal);
             const sink = entry.full.height * conn.insertDepth * 0.38;
             const anchorWorld = worldSurf.clone().add(new THREE.Vector3(0, -sink, 0));
 
-            const rot: [number, number, number] = [
-              -0.06,
-              0,
-              side * (Math.PI - degToRad(conn.angleDeg)),
-            ];
-            const cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            let cMat: THREE.Matrix4;
+            if (conn.shapeMode === 'filas') {
+              // Flat triangular open-row ears attach along their wide base [0, height, 0] fanning outward & slightly forward
+              const rot: [number, number, number] = [
+                isHorizHead ? 0.22 : 0.08,
+                -side * 0.16,
+                side * (Math.PI - degToRad(conn.angleDeg || 38)),
+              ];
+              cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            } else {
+              const rot: [number, number, number] = [
+                -0.06,
+                0,
+                side * (Math.PI - degToRad(conn.angleDeg)),
+              ];
+              cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            }
             if (sIdx === 0) {
               worldMatricesById.set(conn.pieceId, cMat);
             }
@@ -1812,10 +2669,9 @@ export class CrochetScene3D {
             let az = baseAzimuth;
 
             if (qty === 2 && conn.zone === 'frente') {
-              // Symmetric front pair (e.g. kawaii cheeks, twin buttons)
-              az = (q === 0 ? -1 : 1) * 0.76;
+              // Tight central pair for twin snout pads (HOCICO ×2), wide pair for blush cheeks
+              az = (q === 0 ? -1 : 1) * (conn.role === 'snout' ? 0.24 : 0.76);
             } else if (qty > 1) {
-              // Uniform angular ring for small sets (<=5), golden-angle spiral for larger sets
               const theta =
                 qty <= 5
                   ? (q / qty) * Math.PI * 2 + (baseAzimuth >= 0 ? 0.4 : -0.4)
@@ -1863,7 +2719,6 @@ export class CrochetScene3D {
             const worldSurf = pLocalToWorld(surf.pos);
             const worldNorm = pNormToWorld(smoothNormLocal);
             const anchorWorld = worldSurf.clone().addScaledVector(worldNorm, clearance);
-            // Bottom cap (-Y) shows the spiral crochet circle outward along the surface normal
             const quat = new THREE.Quaternion().setFromUnitVectors(
               new THREE.Vector3(0, -1, 0),
               worldNorm
@@ -1907,17 +2762,22 @@ export class CrochetScene3D {
           continue;
         }
 
-        // Snout / beak / nose (front) or single tail (back)
+        // Snout / beak / nose (front) or single tail (back, floor-safe clamp)
         const targetLocalY = conn.heightRatio * pEffectiveH;
         const surf = this.sampleParentSurface(pFull, targetLocalY, baseAzimuth);
         const worldSurf = pLocalToWorld(surf.pos);
         const worldNorm = pNormToWorld(surf.norm);
-        const outDir =
+        let outDir =
           conn.role === 'snout'
             ? new THREE.Vector3(worldNorm.x, worldNorm.y * 0.22, worldNorm.z).normalize()
-            : worldNorm;
+            : worldNorm.clone();
         const sink = entry.full.height * conn.insertDepth;
-        const anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink);
+        let anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink);
+        // Prevent tails from dipping below the table surface (y = 0)
+        if (conn.zone === 'atras' && anchorWorld.y + outDir.y * entry.full.height < 0.1) {
+          outDir = new THREE.Vector3(outDir.x, Math.max(0.2, outDir.y + 0.58), outDir.z).normalize();
+          anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink * 0.5);
+        }
         const quat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, -1, 0),
           outDir
@@ -1937,12 +2797,15 @@ export class CrochetScene3D {
     }
 
     // Position real ground contact shadow catcher, studio vignette, and dynamic shadow camera frustum
+    let sceneHeightUnits = 0;
+    this.contentGroup.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(this.contentGroup);
     if (!box.isEmpty()) {
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
+      sceneHeightUnits = size.y;
       const radius = Math.max(1.8, Math.max(size.x, size.z) * 0.72);
       this.shadowPlane.position.set(center.x, box.min.y - 0.006, center.z);
       this.shadowDisk.scale.set(radius / 4.5, 1, radius / 4.5);
@@ -1962,17 +2825,25 @@ export class CrochetScene3D {
       sCam.updateProjectionMatrix();
     }
 
+    const isMulti = options.selectedPieceId === 'all' && pattern.pieces.length > 1;
     const shouldReframe =
       Boolean(options.reframe) || !this.hasFramedOnce || this.lastViewKey !== viewKey;
     if (shouldReframe) {
       this.lastViewKey = viewKey;
-      this.frameCamera(options.selectedPieceId === 'all' && pattern.pieces.length > 1);
+      this.lastIsMultiPiece = isMulti;
+      this.frameCamera(isMulti, box);
       this.hasFramedOnce = true;
     }
+
+    return { sceneHeightUnits };
   }
 
-  private frameCamera(isMultiPieceAssembled: boolean) {
-    const box = new THREE.Box3().setFromObject(this.contentGroup);
+  private frameCamera(isMultiPieceAssembled: boolean, precomputedBox?: THREE.Box3) {
+    this.contentGroup.updateMatrixWorld(true);
+    const box =
+      precomputedBox && !precomputedBox.isEmpty()
+        ? precomputedBox
+        : new THREE.Box3().setFromObject(this.contentGroup);
     if (box.isEmpty()) {
       this.controls.target.set(0, 2, 0);
       this.camera.position.set(6, 5, 12);
@@ -1985,20 +2856,27 @@ export class CrochetScene3D {
     box.getSize(size);
     box.getCenter(center);
 
-    const maxDim = Math.max(size.x, size.y, size.z, 2);
-    const fovRad = (this.camera.fov * Math.PI) / 180;
+    const vFov = (this.camera.fov * Math.PI) / 180;
+    const aspect = Math.max(0.5, this.camera.aspect);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+    const fitY = size.y / (2 * Math.tan(vFov / 2));
+    const fitX = Math.max(size.x, size.z) / (2 * Math.tan(hFov / 2));
     const distance =
-      (maxDim / (2 * Math.tan(fovRad / 2))) * (isMultiPieceAssembled ? 1.52 : 1.78);
+      Math.max(fitY, fitX, 2) * (isMultiPieceAssembled ? 1.38 : 1.56);
 
+    this.controls.maxDistance = Math.max(60, distance * 2.5);
+    const prevDamping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
     this.controls.target.copy(center);
     // Warm 3/4 view highlighting stitch relief and front profile
     const dir = new THREE.Vector3(0.42, 0.24, 0.88).normalize();
     this.camera.position.copy(center).addScaledVector(dir, distance);
     this.controls.update();
+    this.controls.enableDamping = prevDamping;
   }
 
   public resetCamera() {
-    this.frameCamera(this.lastViewKey.startsWith('all|') && this.lastViewKey.includes(','));
+    this.frameCamera(this.lastIsMultiPiece);
   }
 
   public resize() {

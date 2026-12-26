@@ -45,7 +45,22 @@ export type RenderMode = 'fabric' | 'connections' | 'topology';
 
 export type LoopMode = 'BOTH' | 'BLO' | 'FLO';
 
-export type PieceShapeMode = 'normal' | 'borde-aplanado' | 'plana' | 'oval' | 'parche' | 'bufanda';
+export type YarnFiberId = 'algodon' | 'chenille' | 'macrame' | 'acrilico';
+
+export type PieceOrientation = 'abajo-arriba' | 'arriba-abajo' | 'horizontal';
+
+export type PieceShapeMode =
+  | 'normal'
+  | 'borde-aplanado'
+  | 'plana'
+  | 'oval'
+  | 'parche'
+  | 'bufanda'
+  | 'filas'
+  | 'hoja'
+  | 'corona-floral'
+  | 'peluca'
+  | 'gafas';
 
 export type JoinType = 'incrustado' | 'cosido' | 'aplanado' | 'continuo' | 'parche' | 'sentado';
 
@@ -53,8 +68,11 @@ export type AttachZone =
   | 'arriba'
   | 'abajo'
   | 'lados'
+  | 'lado-izq'
+  | 'lado-der'
   | 'superior-lados'
   | 'frente'
+  | 'frente-abajo'
   | 'frente-izq'
   | 'frente-der'
   | 'atras'
@@ -117,6 +135,10 @@ export interface ParsedPiece {
   quantity: number;
   ribsCount: number;
   shapeMode: PieceShapeMode;
+  orientation: PieceOrientation;
+  eyeRowRange?: [number, number] | null;
+  noseRowRange?: [number, number] | null;
+  noseColorHex?: string | null;
   connection: PieceConnection | null;
   headerLine: number;
   rounds: ParsedRound[];
@@ -150,6 +172,7 @@ export type HookPresetId = '2.5mm' | '3.0mm' | '4.0mm';
 export type PatternLevel = 1 | 2 | 3;
 
 export interface CostConfig {
+  yarnFiber: YarnFiberId;
   hookPreset: HookPresetId;
   skeinPriceCOP: number;
   hourlyRateCOP: number;

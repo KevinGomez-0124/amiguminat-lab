@@ -81,4 +81,29 @@ Color: amarillo
     const replaced = text.slice(0, res.replaceStart) + fill!.insertText + text.slice(res.replaceEnd);
     expect(replaced).toBe(`# Pieza\nCUERPO\n1v: am de 12pb (12)\n2v: 4pb, 8pb`);
   });
+
+  it('sugiere opciones para Sentido, nuevos modos de Forma y directivas dir-sentido/ojos/nariz', () => {
+    const orientLine = `CABEZA\nSentido: `;
+    const resOrient = getPatternAutocomplete(orientLine, orientLine.length, DEFAULT_YARN_PALETTE);
+    expect(resOrient.mode).toBe('orientation');
+    expect(resOrient.items.some((i) => i.label === 'abajo-arriba')).toBe(true);
+    expect(resOrient.items.some((i) => i.label === 'arriba-abajo')).toBe(true);
+    expect(resOrient.items.some((i) => i.label === 'horizontal')).toBe(true);
+
+    const shapeLine = `PIEZA\nForma: `;
+    const resShape = getPatternAutocomplete(shapeLine, shapeLine.length, DEFAULT_YARN_PALETTE);
+    const shapeLabels = resShape.items.map((i) => i.label);
+    expect(shapeLabels).toContain('filas');
+    expect(shapeLabels).toContain('hoja');
+    expect(shapeLabels).toContain('corona-floral');
+    expect(shapeLabels).toContain('peluca');
+    expect(shapeLabels).toContain('gafas');
+
+    const headerEnd = `CABEZA\n`;
+    const resDir = getPatternAutocomplete(headerEnd, headerEnd.length, DEFAULT_YARN_PALETTE);
+    const dirIds = resDir.items.map((i) => i.id);
+    expect(dirIds).toContain('dir-sentido');
+    expect(dirIds).toContain('dir-ojos');
+    expect(dirIds).toContain('dir-nariz');
+  });
 });

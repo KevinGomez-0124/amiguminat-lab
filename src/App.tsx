@@ -5,9 +5,21 @@ import {
   PATTERN_PRESETS,
   type PatternPresetId,
 } from './data/defaultPattern';
-import { calculateCostBreakdown, DEFAULT_COST_CONFIG } from './engine/costEngine';
+import {
+  calculateCostBreakdown,
+  DEFAULT_COST_CONFIG,
+  estimateHeightCm,
+  YARN_FIBERS,
+} from './engine/costEngine';
 import { normalizeText, parseCrochetPattern } from './parser/crochetParser';
-import type { CostConfig, EyeStyle, RenderMode, StitchStyle, YarnColor } from './types/amigurumi';
+import type {
+  CostConfig,
+  EyeStyle,
+  RenderMode,
+  StitchStyle,
+  YarnColor,
+  YarnFiberId,
+} from './types/amigurumi';
 import { HeaderBar } from './components/HeaderBar';
 import { PatternEditorPanel } from './components/PatternEditorPanel';
 import { Viewer3DPanel } from './components/Viewer3DPanel';
@@ -23,6 +35,7 @@ export function App() {
   const [eyeStyle, setEyeStyle] = useState<EyeStyle>('realista');
   const [stitchStyle, setStitchStyle] = useState<StitchStyle>('X');
   const [renderMode, setRenderMode] = useState<RenderMode>('fabric');
+  const [sceneHeightUnits, setSceneHeightUnits] = useState<number>(15);
 
   const parsed = useMemo(
     () => parseCrochetPattern(patternText, palette),
@@ -32,6 +45,11 @@ export function App() {
   const breakdown = useMemo(
     () => calculateCostBreakdown(parsed, costConfig),
     [parsed, costConfig]
+  );
+
+  const estimatedHeightCm = useMemo(
+    () => estimateHeightCm(sceneHeightUnits, costConfig.yarnFiber, costConfig.hookPreset),
+    [sceneHeightUnits, costConfig.yarnFiber, costConfig.hookPreset]
   );
 
   // Fall back to full assembled view if the selected piece header was removed
@@ -49,21 +67,38 @@ export function App() {
     return Math.max(1, piece?.rounds.length ?? 1);
   }, [parsed, effectiveSelectedPieceId]);
 
+  const patternSig = useMemo(
+    () => parsed.pieces.map((p) => p.id).join(','),
+    [parsed.pieces]
+  );
+
   const [maxRoundsToShow, setMaxRoundsToShow] = useState<number>(totalVisibleRounds);
   const prevTotalRef = useRef<number>(totalVisibleRounds);
   const prevPieceRef = useRef<string>(effectiveSelectedPieceId);
+  const prevPatternSigRef = useRef<string>(patternSig);
+
+  const shouldSnapToEnd =
+    prevPieceRef.current !== effectiveSelectedPieceId ||
+    ((prevPatternSigRef.current !== patternSig || totalVisibleRounds !== prevTotalRef.current) &&
+      maxRoundsToShow >= prevTotalRef.current) ||
+    maxRoundsToShow > totalVisibleRounds;
+  const effectiveMaxRoundsToShow = shouldSnapToEnd
+    ? totalVisibleRounds
+    : Math.max(1, maxRoundsToShow);
 
   useEffect(() => {
     const pieceChanged = prevPieceRef.current !== effectiveSelectedPieceId;
+    const patternChanged = prevPatternSigRef.current !== patternSig;
     const wasAtEnd = maxRoundsToShow >= prevTotalRef.current;
 
-    if (pieceChanged || wasAtEnd || maxRoundsToShow > totalVisibleRounds) {
+    if (pieceChanged || (patternChanged && wasAtEnd) || wasAtEnd || maxRoundsToShow > totalVisibleRounds) {
       setMaxRoundsToShow(totalVisibleRounds);
     }
 
     prevTotalRef.current = totalVisibleRounds;
     prevPieceRef.current = effectiveSelectedPieceId;
-  }, [totalVisibleRounds, effectiveSelectedPieceId, maxRoundsToShow]);
+    prevPatternSigRef.current = patternSig;
+  }, [totalVisibleRounds, effectiveSelectedPieceId, patternSig, maxRoundsToShow]);
 
   const handleUpdateColorHex = (id: string, hex: string) => {
     setPalette((prev) => prev.map((c) => (c.id === id ? { ...c, hex } : c)));
@@ -85,7 +120,20 @@ export function App() {
   };
 
   const handleConfigChange = <K extends keyof CostConfig>(key: K, value: CostConfig[K]) => {
-    setCostConfig((prev) => ({ ...prev, [key]: value }));
+    setCostConfig((prev) => {
+      if (key === 'yarnFiber') {
+        const nextFiber = value as YarnFiberId;
+        const spec = YARN_FIBERS[nextFiber];
+        let nextHook = prev.hookPreset;
+        if ((nextFiber === 'chenille' || nextFiber === 'macrame') && prev.hookPreset !== '4.0mm') {
+          nextHook = spec.recommendedHook;
+        } else if (nextFiber === 'algodon' && prev.hookPreset === '4.0mm') {
+          nextHook = spec.recommendedHook;
+        }
+        return { ...prev, yarnFiber: nextFiber, hookPreset: nextHook };
+      }
+      return { ...prev, [key]: value };
+    });
   };
 
   const handleSelectPreset = (presetId: PatternPresetId) => {
@@ -134,7 +182,7 @@ export function App() {
           pattern={parsed}
           selectedPieceId={effectiveSelectedPieceId}
           onSelectedPieceChange={setSelectedPieceId}
-          maxRoundsToShow={maxRoundsToShow}
+          maxRoundsToShow={effectiveMaxRoundsToShow}
           onMaxRoundsChange={setMaxRoundsToShow}
           totalVisibleRounds={totalVisibleRounds}
           showEyes={showEyes}
@@ -146,12 +194,16 @@ export function App() {
           renderMode={renderMode}
           onRenderModeChange={setRenderMode}
           hookPreset={costConfig.hookPreset}
+          yarnFiber={costConfig.yarnFiber}
+          estimatedHeightCm={estimatedHeightCm}
+          onSceneHeightChange={setSceneHeightUnits}
         />
 
         <CostEnginePanel
           pattern={parsed}
           config={costConfig}
           breakdown={breakdown}
+          estimatedHeightCm={estimatedHeightCm}
           onConfigChange={handleConfigChange}
         />
       </main>

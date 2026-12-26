@@ -11,6 +11,7 @@ import type {
   AttachZone,
   JoinType,
   ParsedPattern,
+  PieceOrientation,
   PieceShapeMode,
   RenderMode,
   YarnColor,
@@ -34,12 +35,20 @@ interface AssemblyConnectionsPanelProps {
 }
 
 const JOIN_TYPES: JoinType[] = ['incrustado', 'cosido', 'aplanado', 'continuo', 'parche', 'sentado'];
+const ORIENTATIONS: Array<{ value: PieceOrientation; label: string }> = [
+  { value: 'abajo-arriba', label: 'Base → arriba' },
+  { value: 'arriba-abajo', label: 'Arriba → abajo' },
+  { value: 'horizontal', label: 'Horizontal (hocico)' },
+];
 const ATTACH_ZONES: AttachZone[] = [
   'arriba',
   'abajo',
   'lados',
+  'lado-izq',
+  'lado-der',
   'superior-lados',
   'frente',
+  'frente-abajo',
   'frente-izq',
   'frente-der',
   'atras',
@@ -49,6 +58,11 @@ const SHAPE_MODES: PieceShapeMode[] = [
   'normal',
   'borde-aplanado',
   'plana',
+  'filas',
+  'hoja',
+  'corona-floral',
+  'peluca',
+  'gafas',
   'oval',
   'parche',
   'bufanda',
@@ -111,6 +125,7 @@ export function AssemblyConnectionsPanel({
       insertDepth: number;
       angleDeg: number;
       shapeMode: PieceShapeMode;
+      orientation: PieceOrientation;
     }>
   ) => {
     const visual = parseToVisualModel(patternText, palette);
@@ -120,11 +135,13 @@ export function AssemblyConnectionsPanel({
     const next = visual.map((vp) => {
       if (vp.id !== pieceId) return vp;
       const nextShape = patch.shapeMode ?? vp.shapeMode;
+      const nextOrientation = patch.orientation ?? vp.orientation;
       const nextParent =
         patch.parentName !== undefined ? patch.parentName : resolved.parentName;
       return {
         ...vp,
         shapeMode: nextShape,
+        orientation: nextOrientation,
         connection: {
           parentName: nextParent,
           zone: patch.zone ?? resolved.zone,
@@ -143,7 +160,14 @@ export function AssemblyConnectionsPanel({
   const resetPieceToAuto = (pieceId: string) => {
     const visual = parseToVisualModel(patternText, palette);
     const next = visual.map((vp) =>
-      vp.id === pieceId ? { ...vp, connection: null, shapeMode: 'normal' as PieceShapeMode } : vp
+      vp.id === pieceId
+        ? {
+            ...vp,
+            connection: null,
+            shapeMode: 'normal' as PieceShapeMode,
+            orientation: 'abajo-arriba' as PieceOrientation,
+          }
+        : vp
     );
     onPatternTextChange(serializeVisualModel(next));
   };
@@ -326,6 +350,28 @@ export function AssemblyConnectionsPanel({
                         </select>
                       </label>
                     </div>
+
+                    <label className="flex flex-col gap-0.5 font-semibold text-charcoal/75">
+                      <span className="text-[10px] uppercase tracking-wide text-charcoal/50">
+                        Sentido de tejido
+                      </span>
+                      <select
+                        aria-label={`Sentido de ${piece.name}`}
+                        value={piece.orientation}
+                        onChange={(e) =>
+                          updatePieceConnection(piece.id, {
+                            orientation: e.target.value as PieceOrientation,
+                          })
+                        }
+                        className="rounded-lg border border-pastel bg-white px-1.5 py-1 text-[11px] font-bold text-charcoal outline-none focus:border-coral"
+                      >
+                        {ORIENTATIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
 
                     {node.parentName && (
                       <>
