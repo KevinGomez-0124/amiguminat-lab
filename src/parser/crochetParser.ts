@@ -137,14 +137,23 @@ export function resolveColor(rawName: string, palette: YarnColor[]): { name: str
 
 const EMOJI_COLOR_HINTS: Array<{ emoji: string; color: string }> = [
   { emoji: '🟠', color: 'naranja' },
+  { emoji: '🟧', color: 'naranja' },
   { emoji: '🟡', color: 'amarillo' },
+  { emoji: '🟨', color: 'amarillo' },
   { emoji: '🟢', color: 'verde' },
+  { emoji: '🟩', color: 'verde' },
   { emoji: '🟤', color: 'café' },
+  { emoji: '🟫', color: 'café' },
   { emoji: '⚪', color: 'blanco' },
+  { emoji: '⬜', color: 'blanco' },
   { emoji: '⚫', color: 'negro' },
+  { emoji: '⬛', color: 'negro' },
   { emoji: '🔴', color: 'rojo' },
+  { emoji: '🟥', color: 'rojo' },
   { emoji: '🔵', color: 'azul' },
+  { emoji: '🟦', color: 'azul' },
   { emoji: '🟣', color: 'morado' },
+  { emoji: '🟪', color: 'morado' },
   { emoji: '🩷', color: 'rosa coral' },
 ];
 
@@ -152,7 +161,7 @@ function stripLeadingDecorations(rawLine: string): { text: string; emojiColorHin
   let text = rawLine.trim();
   let emojiColorHint: string | null = null;
 
-  // Detect leading color circle emoji hint before stripping
+  // Detect leading color circle or square emoji hint before stripping
   for (const hint of EMOJI_COLOR_HINTS) {
     if (text.startsWith(hint.emoji)) {
       emojiColorHint = hint.color;
@@ -196,10 +205,36 @@ function matchRibsDirective(line: string): number | null {
   return null;
 }
 
-function matchInstructiveNote(line: string): boolean {
+function matchProseRibsHint(line: string): number | null {
   const norm = normalizeText(line);
+  if (!norm) return null;
+  const m = norm.match(
+    /\b(\d+)(?:\s*[-–—a]\s*\d+)?\s*(?:gajos?|segmentos?|costillas?|secciones|divisiones)\b/
+  );
+  if (!m) return null;
+  const value = Number(m[1]);
+  if (Number.isNaN(value) || value < 4) return null;
+  return Math.min(16, value);
+}
+
+function matchAbbreviationLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (/^(?:rondas?|vueltas?|vta\.?|rnd\.?|filas?|\d+\s*v)/i.test(trimmed)) return false;
+  return /^[A-Za-z0-9\s/]{1,12}\s*(?:[—–=]|\s-\s)\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ].+$/.test(trimmed);
+}
+
+function matchInstructiveNote(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (/^\([^)]+\)$/.test(trimmed)) return true;
+  if (trimmed.length > 64) return true;
+  if (/[.!?]$/.test(trimmed) && trimmed.split(/\s+/).length >= 5) return true;
+
+  const norm = normalizeText(trimmed);
   if (!norm) return false;
-  return /^(?:rellena(?:r)?|relleno|cose(?:r)?|pega(?:r)?|deja(?:r)?\s+hebra|coloca(?:r)?\s+(?:los\s+)?ojos|pon(?:er)?\s+(?:los\s+)?ojos|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:la\s+)?hebra|remata(?:r)?|arma(?:r)?|borda(?:r)?|pasa(?:r)?\s+(?:la\s+)?hebra|frunce(?:r)?|nota:|tip:|consejo:)\b/.test(
+  if (/^(?:nivel|nota|tip|consejo)\s*:/.test(norm)) return true;
+  return /^(?:rellena(?:r)?|relleno|cose(?:r)?|pega(?:r)?|deja(?:r)?\s+hebra|coloca(?:r)?\s+(?:los\s+)?ojos|pon(?:er)?\s+(?:los\s+)?ojos|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:las?\s+)?hebras?|remata(?:r)?|arma(?:r)?|borda(?:r)?|pasa(?:r)?|frunce(?:r)?|cierra(?:r)?\s+(?:dejando|y\s+remata|el\s+agujero|con\s+aguja)|asegura(?:r)?|tira(?:r)?|usa(?:r)?|para\s+simular|debes\s+obtener|ganchillo|aguja|hilo\s+de|en\s+este\s+post|un\s+llavero|una\s+calabaza|este\s+patron)\b/.test(
     norm
   );
 }
@@ -214,7 +249,7 @@ function extractClosingProseExpr(line: string): string | null {
   let body = leadMatch[1].trim();
   body = body
     .replace(
-      /\s*,?\s*(?:y\s+)?(?:remata(?:r)?|cierra(?:\s+el\s+agujero)?|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:la\s+)?hebra|deja(?:r)?\s+hebra.*)\s*[.]*$/i,
+      /\s*,?\s*(?:y\s+)?(?:remata(?:r)?|cierra(?:\s+el\s+agujero)?|corta(?:r)?\s+(?:el\s+)?hilo|esconde(?:r)?\s+(?:las?\s+)?hebras?|deja(?:r|ndo)?\s+hebra.*)\s*[.]*$/i,
       ''
     )
     .trim();
@@ -222,21 +257,65 @@ function extractClosingProseExpr(line: string): string | null {
   return body || null;
 }
 
+function extractImplicitRoundExpr(line: string): string | null {
+  const trimmed = line.trim();
+  const closing = extractClosingProseExpr(trimmed);
+  if (closing) return closing;
+
+  if (
+    /^(?:con|en)\s+(?:color\s+|hilo\s+)?[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]{0,24}?\s*:\s*\S+/i.test(
+      trimmed
+    )
+  ) {
+    return trimmed;
+  }
+
+  if (/^(?:mr|am|anillo\s+m[aá]gico)\b/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+function matchRelativeRoundsLine(line: string, lastRoundNumber: number): RoundHeaderMatch | null {
+  const trimmed = line.trim();
+  const m = trimmed.match(
+    /^(?:(?:teje(?:r)?|haz|hacer|repetir)\s+)?(?:(\d+)\s*[-–—a]\s*)?(\d+)\s+(?:vueltas?|rondas?|filas?)(?:\s+m[aá]s)?\s+(?:en|de|con)\s+(.+)$/i
+  );
+  if (!m) return null;
+
+  const count = Number(m[2]);
+  if (Number.isNaN(count) || count <= 0 || count > MAX_RANGE_EXPANSION) return null;
+
+  const start = Math.max(1, lastRoundNumber + 1);
+  const end = start + count - 1;
+  return {
+    start,
+    end,
+    label: start === end ? `${start}v` : `${start}v-${end}v`,
+    body: m[3].trim(),
+  };
+}
+
 function matchStandaloneColorLine(line: string): string | null {
   const trimmed = line.trim();
   const patterns = [
     /^cambio\s+(?:de\s+)?color\s*(?:\(\s*([^)]+)\s*\)|:\s*(.+)|\s+a\s+(.+)|\s+(.+))$/i,
     /^cambiar\s+(?:a\s+)?(?:color\s+|hilo\s+)?(?:\(\s*([^)]+)\s*\)|:\s*(.+)|(.+))$/i,
-    /^(?:color|hilo)\s*(?::\s*(.+)|\(\s*([^)]+)\s*\)|\s+(.+))$/i,
+    /^(?:color|hilo)\s*(?::\s*(.+)|\(\s*([^)]+)\s*\))$/i,
+    /^(?:color|hilo)\s+(.+)$/i,
   ];
-  for (const regex of patterns) {
-    const m = trimmed.match(regex);
-    if (m) {
-      const value = m.slice(1).find((g) => Boolean(g && g.trim()));
-      if (value) {
-        return value.replace(/^["']|["']$/g, '').trim();
-      }
+  for (let idx = 0; idx < patterns.length; idx += 1) {
+    const m = trimmed.match(patterns[idx]);
+    if (!m) continue;
+    const value = m.slice(1).find((g) => Boolean(g && g.trim()));
+    if (!value) continue;
+    const cleaned = value.replace(/^["']|["']$/g, '').trim();
+    if (idx === 3) {
+      if (/^de\s+/i.test(cleaned)) continue;
+      if (cleaned.split(/\s+/).length > 3) continue;
     }
+    return cleaned;
   }
   return null;
 }
@@ -395,6 +474,47 @@ function parseExpression(
     return;
   }
 
+  // Bare whole-round stitch shorthand at depth 0 (e.g. "pb", "solo pb", "BLO pb", "sl st")
+  if (depth === 0) {
+    const bareRoundCount = context.prevProduced ?? context.declaredCount;
+    const bareMatch = expr
+      .trim()
+      .match(
+        /^(?:solo\s+)?(?:(BLO|FLO)\s+)?(pma|mpa|hdc|pa|dc|pd|pe|pr|sl\s*st|pb|mp|sc|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?)(?:\s+(?:en\s+)?(BLO|FLO))?$/i
+      );
+    if (bareMatch && bareRoundCount !== null && bareRoundCount >= 2) {
+      const mod = (bareMatch[1] ?? bareMatch[3] ?? '').toUpperCase();
+      if (mod === 'BLO' || mod === 'FLO') {
+        state.loopMode = mod;
+      }
+      const alias = normalizeText(bareMatch[2]).replace(/\s+/g, ' ');
+      let rawType: 'pma' | 'pb' | 'pa' | 'pd' = 'pb';
+      if (/^(?:pma|mpa|hdc|punto.*medio)/.test(alias)) rawType = 'pma';
+      else if (/^(?:pa|dc|punto.*alto)/.test(alias)) rawType = 'pa';
+      else if (/^(?:pd|pe|pr|sl ?st|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
+
+      const spec = STITCH_SPECS[rawType];
+      state.consumedCount += bareRoundCount * spec.consumes;
+      state.producedCount += bareRoundCount * spec.produces;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < bareRoundCount; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          rawType,
+          spec.bodyType,
+          spec.shaping,
+          [pIdx],
+          1,
+          spec.heightFactor,
+          spec.yarnFactor
+        );
+      }
+      return;
+    }
+  }
+
   let i = 0;
   let lastWasStitch = false;
   const len = expr.length;
@@ -422,6 +542,19 @@ function parseExpression(
     }
 
     const rest = expr.slice(i);
+
+    // Inline "Con verde:" / "En color rojo:" directive (must run before fillerMatch consumes "con")
+    const inlineConColor = rest.match(
+      /^(?:con|en)\s+(?:color\s+|hilo\s+)?([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]{0,24}?)\s*:/i
+    );
+    if (inlineConColor) {
+      const resolved = resolveColor(inlineConColor[1], palette);
+      state.colorName = resolved.name;
+      state.colorHex = resolved.hex;
+      lastWasStitch = false;
+      i += inlineConColor[0].length;
+      continue;
+    }
 
     // Connector and harmless filler words commonly used in WhatsApp / PDF patterns
     const fillerMatch = rest.match(
@@ -537,11 +670,11 @@ function parseExpression(
 
     // Magic ring: "MR → 6 pb dentro", "am de 6pb", "anillo mágico de 6pb", etc.
     const magicMatch = rest.match(
-      /^(?:mr|am|anillo\s+m[aá]gico)(?:\s+(?:de|con))?(?:\s*(?:→|->|=>|:))?(?:\s+(\d+))?\s*(pma|mpa|hdc|pa|dc|pd|pe|pr|slst|pb|mp|sc|cad|ch|puntos?\s+bajos?)?(?:\s+(?:dentro|en\s+el\s+anillo|alrededor|en\s+total))?(?=$|[\s,;+·•|)])/i
+      /^(?:mr|am|anillo\s+m[aá]gico)(?:\s+(?:de|con))?(?:\s*(?:→|->|=>|:))?(?:\s+(\d+))?\s*(pma|mpa|hdc|pa|dc|pd|pe|pr|sl\s*st|pb|mp|sc|cad|ch|puntos?\s+bajos?)?(?:\s+(?:dentro|en\s+el\s+anillo|alrededor|en\s+total))?(?=$|[\s,;+·•|)])/i
     );
     if (magicMatch) {
       const count = magicMatch[1] ? Number(magicMatch[1]) : 6;
-      const rawMagicType = normalizeText(magicMatch[2] ?? 'pb');
+      const rawMagicType = normalizeText(magicMatch[2] ?? 'pb').replace(/\s+/g, '');
       let stitchType: 'pma' | 'pa' | 'pd' | 'pb' | 'cad' = 'pb';
       if (['pma', 'mpa', 'hdc'].includes(rawMagicType)) stitchType = 'pma';
       else if (['pa', 'dc'].includes(rawMagicType)) stitchType = 'pa';
@@ -569,15 +702,15 @@ function parseExpression(
 
     // Natural phrase: "pb en cada punto", "un punto en cada punto", "1 pb en cada punto", "pma en cada punto"
     const eachStitchMatch = rest.match(
-      /^(?:(?:un|1)\s+)?(pma|mpa|hdc|pa|dc|pd|pe|pr|slst|pb|mp|sc|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+bajos?|punto)\s+en\s+cada\s+(?:punto|pto\.?|espacio)(?=$|[\s,;+·•|)])/i
+      /^(?:(?:un|1)\s+)?(pma|mpa|hdc|pa|dc|pd|pe|pr|sl\s*st|pb|mp|sc|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+bajos?|punto)\s+en\s+cada\s+(?:punto|pto\.?|espacio)(?=$|[\s,;+·•|)])/i
     );
     if (eachStitchMatch) {
       const count = context.prevProduced ?? context.declaredCount ?? 6;
-      const rawAlias = normalizeText(eachStitchMatch[1]);
+      const rawAlias = normalizeText(eachStitchMatch[1]).replace(/\s+/g, ' ');
       let rawType: 'pma' | 'pa' | 'pd' | 'pb' = 'pb';
       if (/^(?:pma|mpa|hdc|punto.*medio)/.test(rawAlias)) rawType = 'pma';
       else if (/^(?:pa|dc|punto.*alto)/.test(rawAlias)) rawType = 'pa';
-      else if (/^(?:pd|pe|pr|slst|punto.*deslizado)/.test(rawAlias)) rawType = 'pd';
+      else if (/^(?:pd|pe|pr|sl ?st|punto.*deslizado)/.test(rawAlias)) rawType = 'pd';
 
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += count * spec.consumes;
@@ -767,17 +900,17 @@ function parseExpression(
 
     // Standard single-base stitch tokens (Spanish + common English aliases, longest first)
     const stitchMatch = rest.match(
-      /^(\d+)?\s*(puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|cadenas?|pma|mpa|hdc|slst|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|cadenas?|pma|mpa|hdc|sl\s*st|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (stitchMatch) {
       const lead = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
       const { mult, consumedLen } = readSuffixMultiplier(i + stitchMatch[0].length);
       const count = lead * mult;
-      const alias = normalizeText(stitchMatch[2]);
+      const alias = normalizeText(stitchMatch[2]).replace(/\s+/g, ' ');
       let rawType: 'pma' | 'pb' | 'pa' | 'pd' | 'cad' = 'pb';
       if (/^(?:pma|mpa|hdc|punto.*medio)/.test(alias)) rawType = 'pma';
       else if (/^(?:pa|dc|punto.*alto)/.test(alias)) rawType = 'pa';
-      else if (/^(?:pd|pe|pr|slst|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
+      else if (/^(?:pd|pe|pr|sl ?st|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
       else if (/^(?:cad|ch|cadena)/.test(alias)) rawType = 'cad';
 
       const spec = STITCH_SPECS[rawType];
@@ -875,12 +1008,27 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
   let prevProduced: number | null = null;
   let lastRoundNumber = 0;
 
+  interface PendingPieceHeader {
+    name: string;
+    displayName: string;
+    quantity: number;
+    lineNumber: number;
+    lineStatusIndex: number;
+    emojiColorHint: string | null;
+    explicitColor: { name: string; hex: string } | null;
+    ribsCount: number;
+    hasExplicitDirective: boolean;
+  }
+  let pendingPieceHeader: PendingPieceHeader | null = null;
+
   const ensurePiece = (
     name: string,
     displayName: string,
     quantity: number,
     lineNumber: number,
-    emojiColorHint: string | null = null
+    emojiColorHint: string | null = null,
+    explicitColor: { name: string; hex: string } | null = null,
+    ribsCount = 0
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -891,7 +1039,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       name,
       displayName,
       quantity,
-      ribsCount: 0,
+      ribsCount,
       headerLine: lineNumber,
       rounds: [],
       totalStitchesPerUnit: 0,
@@ -902,8 +1050,32 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     currentPiece = piece;
     prevProduced = null;
     lastRoundNumber = 0;
-    activeColor = emojiColorHint ? resolveColor(emojiColorHint, palette) : { ...defaultColor };
+    activeColor = explicitColor
+      ? { ...explicitColor }
+      : emojiColorHint
+        ? resolveColor(emojiColorHint, palette)
+        : { ...defaultColor };
     return piece;
+  };
+
+  const flushPendingHeader = (forceMaterialize: boolean) => {
+    if (!pendingPieceHeader) return;
+    const p = pendingPieceHeader;
+    pendingPieceHeader = null;
+    if (forceMaterialize || p.hasExplicitDirective) {
+      ensurePiece(
+        p.name,
+        p.displayName,
+        p.quantity,
+        p.lineNumber,
+        p.emojiColorHint,
+        p.explicitColor,
+        p.ribsCount
+      );
+    } else if (lineStatuses[p.lineStatusIndex]) {
+      lineStatuses[p.lineStatusIndex].kind = 'comment';
+      lineStatuses[p.lineStatusIndex].summary = undefined;
+    }
   };
 
   const commitParsedRound = (
@@ -913,6 +1085,9 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     endRound: number,
     exprBodyInput: string
   ) => {
+    if (pendingPieceHeader) {
+      flushPendingHeader(true);
+    }
     if (!currentPiece) {
       ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
     }
@@ -1092,7 +1267,12 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     const standaloneColor = matchStandaloneColorLine(trimmed);
     if (standaloneColor) {
       const resolved = resolveColor(standaloneColor, palette);
-      activeColor = resolved;
+      if (pendingPieceHeader) {
+        pendingPieceHeader.explicitColor = resolved;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        activeColor = resolved;
+      }
       lineStatuses.push({
         lineNumber,
         kind: 'color',
@@ -1106,15 +1286,31 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
 
     const ribsVal = matchRibsDirective(trimmed);
     if (ribsVal !== null) {
-      if (!currentPiece) {
-        ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+      if (pendingPieceHeader) {
+        pendingPieceHeader.ribsCount = ribsVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.ribsCount = ribsVal;
       }
-      currentPiece!.ribsCount = ribsVal;
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
         status: 'neutral',
         summary: ribsVal > 0 ? `${ribsVal} gajos` : 'Sin gajos',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    if (matchAbbreviationLine(trimmed)) {
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
         messages: [],
         roundIds: [],
       });
@@ -1127,12 +1323,32 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
-    // Closing / prose round without explicit number (e.g. "Cierra con dis × 6 y remata")
-    const proseCandidate = extractClosingProseExpr(trimmed);
+    const effectiveLastRound = pendingPieceHeader ? 0 : lastRoundNumber;
+    const relativeRounds = matchRelativeRoundsLine(trimmed, effectiveLastRound);
+    if (relativeRounds) {
+      commitParsedRound(
+        lineNumber,
+        trimmed,
+        relativeRounds.start,
+        relativeRounds.end,
+        relativeRounds.body
+      );
+      continue;
+    }
+
+    // Unnumbered / closing prose rounds (e.g. "Cierra con dis × 6 y remata", "Con verde: MR → 6 pb (6)")
+    const proseCandidate = extractImplicitRoundExpr(trimmed);
     if (proseCandidate) {
+      const effectivePrevProduced = pendingPieceHeader ? null : prevProduced;
+      const probeColor = pendingPieceHeader
+        ? pendingPieceHeader.explicitColor ??
+          (pendingPieceHeader.emojiColorHint
+            ? resolveColor(pendingPieceHeader.emojiColorHint, palette)
+            : activeColor)
+        : activeColor;
       const probeState: ParseRoundState = {
-        colorName: activeColor.name,
-        colorHex: activeColor.hex,
+        colorName: probeColor.name,
+        colorHex: probeColor.hex,
         loopMode: 'BOTH',
         isMagicRing: false,
         consumedCount: 0,
@@ -1151,17 +1367,39 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         cleanProbe = cleanProbe.slice(0, decl.index).trim();
       }
       parseExpression(cleanProbe, probeState, palette, 0, {
-        prevProduced,
+        prevProduced: effectivePrevProduced,
         declaredCount: probeDeclared,
       });
       if (probeState.unknownTokens.length === 0 && probeState.producedCount > 0) {
-        const nextRound = lastRoundNumber + 1;
+        const nextRound = effectiveLastRound + 1;
         commitParsedRound(lineNumber, trimmed, nextRound, nextRound, proseCandidate);
         continue;
       }
     }
 
-    // Instructive craft notes (e.g. "Rellena con fibra antes de cerrar") are neutral comments
+    // Auto-detect sculpted pumpkin ribs from prose hints (e.g. "en 6–8 segmentos")
+    const proseRibs = matchProseRibsHint(trimmed);
+    if (proseRibs !== null) {
+      const target =
+        pieces.find((p) => /calabaza|cuerpo|pumpkin|body/.test(normalizeText(p.name))) ??
+        [...pieces]
+          .filter((p) => p.rounds.length >= 4)
+          .sort((a, b) => b.totalStitchesPerUnit - a.totalStitchesPerUnit)[0];
+      if (target && target.ribsCount === 0) {
+        target.ribsCount = proseRibs;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `${proseRibs} gajos`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    // Instructive craft notes and blog prose paragraphs are neutral comments
     if (matchInstructiveNote(trimmed)) {
       lineStatuses.push({
         lineNumber,
@@ -1175,13 +1413,18 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
 
     const pieceHeader = matchPieceHeader(trimmed);
     if (pieceHeader) {
-      ensurePiece(
-        pieceHeader.name,
-        pieceHeader.displayName,
-        pieceHeader.quantity,
+      flushPendingHeader(false);
+      pendingPieceHeader = {
+        name: pieceHeader.name,
+        displayName: pieceHeader.displayName,
+        quantity: pieceHeader.quantity,
         lineNumber,
-        emojiColorHint
-      );
+        lineStatusIndex: lineStatuses.length,
+        emojiColorHint,
+        explicitColor: null,
+        ribsCount: 0,
+        hasExplicitDirective: false,
+      };
       lineStatuses.push({
         lineNumber,
         kind: 'header',
@@ -1206,6 +1449,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       lastPiece.hasErrors = true;
     }
   }
+
+  flushPendingHeader(false);
 
   let totalRoundsUnique = 0;
   let totalStitches = 0;

@@ -49,7 +49,7 @@ const PIECE_TEMPLATES: Array<{ label: string; name: string; quantity: number; ri
   { label: 'CABEZA', name: 'CABEZA', quantity: 1, ribs: 0, colorHint: 'amarillo', defaultRounds: ['am de 6pb', '6aum'] },
   { label: 'CUERPO', name: 'CUERPO', quantity: 1, ribs: 0, colorHint: 'naranja', defaultRounds: ['am de 6pb', '6aum'] },
   { label: 'PATAS ×2', name: 'PATAS', quantity: 2, ribs: 0, colorHint: 'café', defaultRounds: ['am de 6pb', '6pb'] },
-  { label: 'TALLO', name: 'TALLO', quantity: 1, ribs: 0, colorHint: 'verde', defaultRounds: ['am de 5pb', '5pb'] },
+  { label: 'TALLO', name: 'TALLO', quantity: 1, ribs: 0, colorHint: 'verde', defaultRounds: ['am de 6pb', '6pb'] },
   { label: 'PIEZA', name: 'PIEZA', quantity: 1, ribs: 0, colorHint: '', defaultRounds: ['am de 6pb'] },
 ];
 

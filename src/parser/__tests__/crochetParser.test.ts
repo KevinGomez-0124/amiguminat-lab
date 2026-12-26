@@ -42,6 +42,104 @@ describe('parseCrochetPattern', () => {
     expect(parsed.pieces[0].rounds[11].producedCount).toBe(6);
   });
 
+  it('parsea literalmente el post completo de Tejearte (intro, materiales, abreviaturas, cuerpo, tallo y rugosidades)', () => {
+    const tejeartePost = `Un llavero de calabaza amigurumi es un proyecto pequeño, adorable y perfecto para regalos, accesorios o decoraciones otoñales. Se teje con puntos básicos de crochet y requiere muy poco material, lo que lo hace ideal incluso para principiantes.
+
+En este post vas a encontrar:
+
+Materiales necesarios
+Patrón paso a paso
+Explicación de cada parte
+Videotutorial embebido para seguimiento visual
+Consejos de acabados
+🧵 Nivel y materiales
+Nivel: 🟢 Principiante – Intermedio
+Materiales:
+
+Hilo de algodón o mezcla color naranja y verde
+Ganchillo de 2.5–3.5 mm
+Relleno (fibra sintética)
+Llavero o anilla metálica
+Aguja lanera para rematar
+📍 Abreviaturas (terminología)
+(Usamos términos comunes de crochet en español)
+
+cad — cadeneta
+pb — punto bajo
+aum — aumento (2 pb en mismo punto)
+dis — disminución (2 pb juntos)
+sl st — punto deslizado
+MR — anillo mágico
+🧶 Patrón de calabaza amigurumi (llavero)
+🟠 CUERPO DE LA CALABAZA
+1️⃣ Ronda 1: MR → 6 pb dentro (6)
+2️⃣ Ronda 2: aum × 6 (12)
+3️⃣ Ronda 3: (pb, aum) × 6 (18)
+4️⃣ Ronda 4: (2 pb, aum) × 6 (24)
+5️⃣ Rondas 5–9: pb en cada punto (24)
+6️⃣ Ronda 10: (2 pb, dis) × 6 (18)
+7️⃣ Ronda 11: (pb, dis) × 6 (12)
+8️⃣ Rellena con fibra antes de cerrar
+9️⃣ Cierra con dis × 6 y remata
+
+👉 Debes obtener una bolita ligeramente ovalada que será la base de tu calabaza.
+
+🟩 Tallo
+1️⃣ Con verde: MR → 6 pb (6)
+2️⃣ 2–3 vueltas más en pb (6)
+3️⃣ Cierra dejando hebra larga
+4️⃣ Cose el tallo en el centro superior de la calabaza
+
+🪡 Rugosidades de calabaza (opcional)
+Para simular las “costillas” de la calabaza:
+
+Usar hilo más oscuro
+Pasar una aguja desde arriba hacia abajo en 6–8 segmentos
+Tirar suavemente hasta marcar
+🔗 Acabado llavero
+Cose el aro metálico al tallo o directamente al cuerpo con punto deslizado reforzado
+Asegura con nudo fuerte
+Esconde hebras con aguja lanera`;
+
+    const parsed = parseCrochetPattern(tejeartePost, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.errorRoundsCount).toBe(0);
+    expect(parsed.pieces).toHaveLength(2);
+
+    const body = parsed.pieces[0];
+    expect(body.name).toBe('CUERPO DE LA CALABAZA');
+    expect(body.rounds).toHaveLength(12);
+    expect(body.totalStitchesPerUnit).toBe(216);
+    expect(body.rounds[0].colorName).toBe('Naranja');
+    expect(body.ribsCount).toBe(6);
+
+    const stem = parsed.pieces[1];
+    expect(stem.name).toBe('Tallo');
+    expect(stem.rounds).toHaveLength(4);
+    expect(stem.rounds.map((r) => r.label)).toEqual(['1v', '2v', '3v', '4v']);
+    expect(stem.totalStitchesPerUnit).toBe(24);
+    expect(stem.rounds[0].colorName).toBe('Verde');
+
+    expect(parsed.totalStitches).toBe(240);
+  });
+
+  it('soporta alias sl st como punto deslizado y preserva piezas vacías con Color explícito', () => {
+    const slstPattern = `PRUEBA
+Color: amarillo
+1v: am de 6pb (6)
+2v: 6 sl st (6)`;
+    const parsedSlst = parseCrochetPattern(slstPattern, DEFAULT_YARN_PALETTE);
+    expect(parsedSlst.hasErrors).toBe(false);
+    expect(parsedSlst.pieces[0].rounds[1].stitches.every((s) => s.type === 'pd')).toBe(true);
+
+    const explicitEmpty = `PIEZA VACIA
+Color: rosa coral`;
+    const parsedEmpty = parseCrochetPattern(explicitEmpty, DEFAULT_YARN_PALETTE);
+    expect(parsedEmpty.hasErrors).toBe(false);
+    expect(parsedEmpty.pieces).toHaveLength(1);
+    expect(parsedEmpty.pieces[0].name).toBe('PIEZA VACIA');
+  });
+
   it('valida correctamente el patrón precargado de la jirafita AMIGUMINAT', () => {
     const parsed = parseCrochetPattern(DEFAULT_GIRAFFE_PATTERN, DEFAULT_YARN_PALETTE);
 

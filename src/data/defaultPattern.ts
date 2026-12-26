@@ -153,8 +153,8 @@ Gajos: 6
 
 TALLO
 Color: verde
-1v: am de 5pb (5)
-2v-4v: 5pb (5)`;
+1v: am de 6pb (6)
+2v-4v: 6pb (6)`;
 
 export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
   jirafa: {
