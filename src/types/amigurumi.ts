@@ -7,11 +7,33 @@ export type StitchType =
   | 'dism3'
   | 'pma'
   | 'pa'
+  | 'dpa'
+  | 'tpa'
   | 'pd'
   | 'cad'
-  | 'bobble';
+  | 'bobble'
+  | 'puff'
+  | 'fp'
+  | 'bp'
+  | 'cangrejo'
+  | 'picot'
+  | 'abanico'
+  | 'saltar';
 
-export type StitchBodyType = 'pb' | 'pma' | 'pa' | 'pd' | 'cad' | 'bobble';
+export type StitchBodyType =
+  | 'pb'
+  | 'pma'
+  | 'pa'
+  | 'dpa'
+  | 'tpa'
+  | 'pd'
+  | 'cad'
+  | 'bobble'
+  | 'puff'
+  | 'fp'
+  | 'bp'
+  | 'cangrejo'
+  | 'picot';
 
 export type StitchShaping = 'normal' | 'inc' | 'dec' | 'chain' | 'ring' | 'bobble';
 

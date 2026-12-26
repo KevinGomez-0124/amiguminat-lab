@@ -7,7 +7,8 @@ import {
 import { parseCrochetPattern } from '../crochetParser';
 
 describe('parseCrochetPattern', () => {
-  it('valida correctamente los 4 presets (jirafa, bolita, curva, calabaza) sin errores', () => {
+  it('valida correctamente los 5 presets (jirafa, pulpo, bolita, curva, calabaza) sin errores', () => {
+    expect(Object.keys(PATTERN_PRESETS)).toHaveLength(5);
     for (const preset of Object.values(PATTERN_PRESETS)) {
       const parsed = parseCrochetPattern(preset.pattern, DEFAULT_YARN_PALETTE);
       expect(parsed.hasErrors, `Preset ${preset.id} debería ser válido`).toBe(false);
@@ -17,6 +18,12 @@ describe('parseCrochetPattern', () => {
     const pumpkin = parseCrochetPattern(PATTERN_PRESETS.calabaza.pattern, DEFAULT_YARN_PALETTE);
     expect(pumpkin.pieces[0].ribsCount).toBe(6);
     expect(pumpkin.pieces[1].name).toBe('TALLO');
+
+    const octopus = parseCrochetPattern(PATTERN_PRESETS.pulpo.pattern, DEFAULT_YARN_PALETTE);
+    expect(octopus.pieces).toHaveLength(4);
+    expect(octopus.pieces.find((p) => p.name === 'TENTACULOS')?.quantity).toBe(8);
+    expect(octopus.pieces.find((p) => p.name === 'MEJILLAS')?.quantity).toBe(2);
+    expect(octopus.pieces.find((p) => p.name === 'CORONA')?.rounds[1].producedCount).toBe(16);
   });
 
   it('acepta literalmente el patrón de calabaza con emojis, flechas, rangos y prosa en español', () => {
@@ -280,5 +287,40 @@ Color: blanco
     expect(mixed.pieces[0].rounds[1].stitches.slice(6).every((s) => s.loopMode === 'FLO')).toBe(
       true
     );
+  });
+
+  it('soporta nuevos puntos y alias LATAM (dpa, tpa, puff, fp, bp, cangrejo, picot, abanico, saltar, mv, vareta, w, m)', () => {
+    const exact = `NUEVOS
+1v: am de 12pb (12)
+2v: 1dpa, 1tpa, 1puff, 1fp, 1bp, 1cangrejo, 1picot, 1abanico, 1saltar, 1w, 1m (16)`;
+    const parsed = parseCrochetPattern(exact, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[0].rounds[1].consumedCount).toBe(12);
+    expect(parsed.pieces[0].rounds[1].producedCount).toBe(16);
+
+    const bodyTypes = parsed.pieces[0].rounds[1].stitches.map((s) => s.bodyType);
+    expect(bodyTypes).toContain('dpa');
+    expect(bodyTypes).toContain('tpa');
+    expect(bodyTypes).toContain('puff');
+    expect(bodyTypes).toContain('fp');
+    expect(bodyTypes).toContain('bp');
+    expect(bodyTypes).toContain('cangrejo');
+    expect(bodyTypes).toContain('picot');
+
+    const fanStitches = parsed.pieces[0].rounds[1].stitches.filter((s) => s.type === 'abanico');
+    expect(fanStitches).toHaveLength(5);
+
+    const aliases = `ALIAS
+1v: am de 8pb (8)
+2v: 2mv, 2vareta, 1garbanzo, 1palomita, 1concha, 1sk (11)`;
+    const parsedAliases = parseCrochetPattern(aliases, DEFAULT_YARN_PALETTE);
+    expect(parsedAliases.hasErrors).toBe(false);
+    expect(parsedAliases.pieces[0].rounds[1].consumedCount).toBe(8);
+    expect(parsedAliases.pieces[0].rounds[1].producedCount).toBe(11);
+    const aliasTypes = parsedAliases.pieces[0].rounds[1].stitches.map((s) => s.bodyType);
+    expect(aliasTypes).toContain('pma');
+    expect(aliasTypes).toContain('pa');
+    expect(aliasTypes).toContain('puff');
+    expect(aliasTypes).toContain('bobble');
   });
 });

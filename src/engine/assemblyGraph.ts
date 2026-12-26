@@ -19,6 +19,9 @@ export type PieceRole =
   | 'stem'
   | 'leaf'
   | 'spot'
+  | 'tentacle'
+  | 'hat'
+  | 'spine'
   | 'other';
 
 export interface NeckTubeInfo {
@@ -52,11 +55,14 @@ export interface AssemblyGraph {
 
 export function detectPieceRole(pieceName: string): PieceRole {
   const norm = normalizeText(pieceName);
-  if (/(mancha|lunar|parche|peca|mejilla|cachete)/.test(norm)) return 'spot';
+  if (/(mejilla|cachete|mancha|lunar|parche|peca)/.test(norm)) return 'spot';
+  if (/(tentaculo|pulpo)/.test(norm)) return 'tentacle';
+  if (/(sombrero|gorro|corona|mono|lazo|flor|boina)/.test(norm)) return 'hat';
+  if (/(espina|cresta|aleta\s+dorsal|pua)/.test(norm)) return 'spine';
   if (/(cuerpo|torso|panza|barriga|calabaza)/.test(norm)) return 'body';
   if (/(cabeza|craneo)/.test(norm)) return 'head';
   if (/(pata|pierna|pie)/.test(norm)) return 'leg';
-  if (/(brazo|ala|mano)/.test(norm)) return 'arm';
+  if (/(brazo|ala|aleta|mano)/.test(norm)) return 'arm';
   if (/(hocico|nariz|trompa|pico)/.test(norm)) return 'snout';
   if (/oreja/.test(norm)) return 'ear';
   if (/(cuern|osicono|antena)/.test(norm)) return 'horn';
@@ -187,9 +193,40 @@ export function inferDefaultConnection(
   }
 
   if (role === 'arm') {
+    const isWing = /(ala|aleta)/.test(normName);
     return body
-      ? mk(body, 'lados', 'aplanado', 0.76, 0.24, 36, `Borde aplanado en lados de ${body.name}`)
+      ? mk(
+          body,
+          'lados',
+          'aplanado',
+          isWing ? 0.62 : 0.76,
+          isWing ? 0.18 : 0.24,
+          isWing ? 18 : 36,
+          isWing ? `Alas planas en lados de ${body.name}` : `Borde aplanado en lados de ${body.name}`,
+          piece.shapeMode !== 'normal' ? piece.shapeMode : isWing ? 'plana' : 'borde-aplanado'
+        )
       : mk(null, 'lados', 'aplanado', 0.76, 0.24, 36, 'Sin cuerpo padre');
+  }
+
+  if (role === 'tentacle') {
+    const parent = head ?? body;
+    return parent
+      ? mk(parent, 'abajo', 'cosido', 0, 0.18, 44, `Anillo radial bajo ${parent.name}`)
+      : mk(null, 'abajo', 'cosido', 0, 0.18, 44, 'Tentáculos base');
+  }
+
+  if (role === 'hat') {
+    const parent = head ?? body;
+    return parent
+      ? mk(parent, 'arriba', 'cosido', 1.0, 0.12, 0, `Apoyado arriba de ${parent.name}`)
+      : mk(null, 'arriba', 'cosido', 1.0, 0.12, 0, 'Accesorio superior');
+  }
+
+  if (role === 'spine') {
+    const parent = body ?? head;
+    return parent
+      ? mk(parent, 'atras', 'cosido', 0.52, 0.18, 0, `Alineadas atrás de ${parent.name}`)
+      : mk(null, 'atras', 'cosido', 0.52, 0.18, 0, 'Espinas sueltas');
   }
 
   if (role === 'snout') {
@@ -222,8 +259,21 @@ export function inferDefaultConnection(
   }
 
   if (role === 'spot') {
-    const wantsHead = /(cabeza|frente|cara|mejilla|cachete|ojo)/.test(normName);
+    const isCheek = /(mejilla|cachete)/.test(normName);
+    const wantsHead = isCheek || /(cabeza|frente|cara|ojo)/.test(normName);
     const parent = wantsHead ? head ?? body : body ?? head;
+    if (parent && isCheek) {
+      return mk(
+        parent,
+        'frente',
+        'parche',
+        0.28,
+        0.04,
+        0,
+        `Mejillas simétricas sobre ${parent.name}`,
+        piece.shapeMode !== 'normal' ? piece.shapeMode : 'parche'
+      );
+    }
     if (parent && detectPieceRole(parent.name) === 'head') {
       return mk(
         parent,

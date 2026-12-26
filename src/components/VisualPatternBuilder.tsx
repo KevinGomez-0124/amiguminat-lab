@@ -33,16 +33,30 @@ interface VisualPatternBuilderProps {
   onPatternTextChange: (next: string) => void;
 }
 
-const BUILDER_STITCHES: StitchType[] = [
+const CORE_STITCHES: StitchType[] = [
   'pb',
   'aum',
   'dism',
   'pma',
   'pa',
+  'dpa',
   'pd',
   'cad',
-  'bobble',
   'am',
+];
+
+const ADVANCED_STITCHES: StitchType[] = [
+  'tpa',
+  'aum3',
+  'dism3',
+  'bobble',
+  'puff',
+  'fp',
+  'bp',
+  'cangrejo',
+  'picot',
+  'abanico',
+  'saltar',
 ];
 
 const PIECE_TEMPLATES: Array<{ label: string; name: string; quantity: number; ribs: number; colorHint: string; defaultRounds: string[] }> = [
@@ -90,6 +104,7 @@ export function VisualPatternBuilder({
   const [stitchType, setStitchType] = useState<StitchType>('pb');
   const [stitchCount, setStitchCount] = useState(6);
   const [stitchRepeat, setStitchRepeat] = useState(1);
+  const [showAdvancedStitches, setShowAdvancedStitches] = useState(false);
 
   // Keep a valid expanded piece & active round when switching presets or editing code
   useEffect(() => {
@@ -711,7 +726,10 @@ export function VisualPatternBuilder({
 
                               {/* Stitch palette buttons */}
                               <div className="flex flex-wrap gap-1">
-                                {BUILDER_STITCHES.map((st) => (
+                                {(showAdvancedStitches
+                                  ? [...CORE_STITCHES, ...ADVANCED_STITCHES]
+                                  : CORE_STITCHES
+                                ).map((st) => (
                                   <button
                                     key={st}
                                     type="button"
@@ -732,6 +750,13 @@ export function VisualPatternBuilder({
                                     {st}
                                   </button>
                                 ))}
+                                <button
+                                  type="button"
+                                  onClick={() => setShowAdvancedStitches((v) => !v)}
+                                  className="rounded-md border border-dashed border-coral/50 bg-pastel-soft/60 px-1.5 py-0.5 text-[10px] font-bold text-coral-dark transition hover:bg-pastel-soft"
+                                >
+                                  {showAdvancedStitches ? '− Menos' : '+ Más puntos'}
+                                </button>
                               </div>
 
                               {/* Quantity + repeat + add button */}

@@ -55,23 +55,48 @@ export function nextVisualId(prefix = 'tok'): string {
   return `${prefix}-${tokenSeq}`;
 }
 
-export const STITCH_DISPLAY_NAMES: Record<StitchType, string> = {
-  am: 'Anillo mágico',
-  pb: 'Punto bajo',
-  aum: 'Aumento',
-  aum3: 'Aum triple',
-  dism: 'Disminución',
-  dism3: 'Dism triple',
-  pma: 'Medio alto',
-  pa: 'Punto alto',
-  pd: 'Deslizado',
-  cad: 'Cadena',
-  bobble: 'Bobble',
-};
+export interface StitchCatalogEntry {
+  code: StitchType;
+  label: string;
+  category: 'basico' | 'forma' | 'altura' | 'textura' | 'borde';
+  math: string;
+  description: string;
+  example: string;
+  aliases: string[];
+}
+
+export const STITCH_CATALOG: StitchCatalogEntry[] = [
+  { code: 'am', label: 'Anillo mágico', category: 'basico', math: '0→N', description: 'Inicio circular cerrado', example: 'am de 6pb', aliases: ['mr', 'anillo'] },
+  { code: 'pb', label: 'Punto bajo', category: 'basico', math: '1→1', description: 'Punto base compacto (X/V)', example: '12pb', aliases: ['sc', 'mp', 'punto bajo'] },
+  { code: 'pma', label: 'Medio punto alto', category: 'altura', math: '1→1', description: 'Media vareta (×1.48 alto)', example: '6pma', aliases: ['mpa', 'hdc', 'mv', 'media vareta'] },
+  { code: 'pa', label: 'Punto alto', category: 'altura', math: '1→1', description: 'Vareta clásica (×1.98 alto)', example: '6pa', aliases: ['dc', 'vareta', 'punto alto'] },
+  { code: 'dpa', label: 'Punto alto doble', category: 'altura', math: '1→1', description: 'Vareta doble (×2.55 alto)', example: '4dpa', aliases: ['pad', 'vd', 'tr', 'vareta doble'] },
+  { code: 'tpa', label: 'Punto alto triple', category: 'altura', math: '1→1', description: 'Vareta triple (×3.10 alto)', example: '2tpa', aliases: ['pat', 'vt', 'dtr', 'vareta triple'] },
+  { code: 'pd', label: 'Punto deslizado', category: 'basico', math: '1→1', description: 'Punto enano / cierre (×0.42)', example: '6pd', aliases: ['pe', 'pr', 'sl st', 'slst'] },
+  { code: 'cad', label: 'Cadeneta', category: 'basico', math: '0→1', description: 'Cadena al aire / puente', example: '6cad', aliases: ['ch', 'cadena'] },
+  { code: 'aum', label: 'Aumento', category: 'forma', math: '1→2', description: '2 puntos en la misma base', example: '6aum', aliases: ['inc', 'aumento'] },
+  { code: 'aum3', label: 'Aumento triple', category: 'forma', math: '1→3', description: '3 puntos en 1 base (w)', example: '1aum3', aliases: ['w', 'aumt', 'inc3'] },
+  { code: 'dism', label: 'Disminución', category: 'forma', math: '2→1', description: 'Cierra 2 pts juntos (inv)', example: '6dism', aliases: ['dis', 'dec', 'dism inv'] },
+  { code: 'dism3', label: 'Disminución triple', category: 'forma', math: '3→1', description: 'Cierra 3 pts juntos (m)', example: '1dism3', aliases: ['m', 'dis3', 'dec3'] },
+  { code: 'bobble', label: 'Bobble / Piña', category: 'textura', math: '1→1', description: 'Bulto 3D saliente (×2.6 lana)', example: '1bobble', aliases: ['piña', 'popcorn', 'palomita'] },
+  { code: 'puff', label: 'Punto puff', category: 'textura', math: '1→1', description: 'Relieve mullido (garbanzo)', example: '1puff', aliases: ['garbanzo'] },
+  { code: 'fp', label: 'Relieve delante', category: 'textura', math: '1→1', description: 'Costilla exterior (FP)', example: '6fp', aliases: ['fpdc', 'fpsc', 'pbr', 'relieve delante'] },
+  { code: 'bp', label: 'Relieve atrás', category: 'textura', math: '1→1', description: 'Surco interior (BP)', example: '6bp', aliases: ['bpdc', 'bpsc', 'pbra', 'relieve atras'] },
+  { code: 'cangrejo', label: 'Punto cangrejo', category: 'borde', math: '1→1', description: 'Borde cordón reverso', example: '12cangrejo', aliases: ['pbi', 'pc', 'punto cangrejo'] },
+  { code: 'picot', label: 'Punto picot', category: 'borde', math: '0→1', description: 'Puntita ornamental en corona', example: '1picot', aliases: ['picot'] },
+  { code: 'abanico', label: 'Abanico / Concha', category: 'textura', math: '1→5', description: '5 pa en 1 punto base', example: '1abanico', aliases: ['concha', 'shell'] },
+  { code: 'saltar', label: 'Saltar punto', category: 'forma', math: '1→0', description: 'Omite base (para calados/ojales)', example: '1saltar', aliases: ['sal', 'sk', 'skip'] },
+];
+
+export const STITCH_DISPLAY_NAMES: Record<StitchType, string> = Object.fromEntries(
+  STITCH_CATALOG.map((entry) => [entry.code, entry.label])
+) as Record<StitchType, string>;
 
 function stitchProducedMultiplier(type: StitchType): number {
   if (type === 'aum') return 2;
   if (type === 'aum3') return 3;
+  if (type === 'abanico') return 5;
+  if (type === 'saltar') return 0;
   return 1;
 }
 
@@ -135,6 +160,9 @@ function compressStitchesToSteps(stitches: StitchUnit[]): StitchType[] {
     } else if (unit.type === 'aum3') {
       steps.push('aum3');
       i += 3;
+    } else if (unit.type === 'abanico') {
+      steps.push('abanico');
+      i += 5;
     } else {
       steps.push(unit.type);
       i += 1;

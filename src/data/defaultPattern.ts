@@ -1,6 +1,6 @@
 import type { YarnColor } from '../types/amigurumi';
 
-export type PatternPresetId = 'jirafa' | 'bolita' | 'curva' | 'calabaza';
+export type PatternPresetId = 'jirafa' | 'pulpo' | 'bolita' | 'curva' | 'calabaza';
 
 export interface PatternPreset {
   id: PatternPresetId;
@@ -184,12 +184,54 @@ Color: verde
 1v: am de 6pb (6)
 2v-4v: 6pb (6)`;
 
+export const OCTOPUS_KAWAII_PATTERN = `# Pulpito kawaii — Demostración de ensamble genérico (×8 tentáculos radiales, dpa y picot)
+
+CABEZA
+Color: lila
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: (4pb, 1aum)×6 (36)
+7v-10v: 36pb (36)
+11v: (4pb, 1dism)×6 (30)
+12v: (3pb, 1dism)×6 (24)
+13v: (2pb, 1dism)×6 (18)
+14v: (1pb, 1dism)×6 (12)
+15v: 6dism (6)
+
+TENTACULOS (×8)
+Color: lila
+Conectar: CABEZA, abajo, cosido, prof 18%, ángulo 48°
+1v: am de 6pb (6)
+2v: (1pb, 1aum)×3 (9)
+3v-5v: 9pb (9)
+
+MEJILLAS (×2)
+Color: rosa coral
+Forma: parche
+Conectar: CABEZA, frente, parche, altura 28%
+1v: am de 6pb (6)
+
+CORONA
+Color: amarillo
+Conectar: CABEZA, arriba, cosido, prof 10%
+1v: am de 12pb (12)
+2v: (1pd, 1dpa, 1picot, 1dpa)×4 (16)`;
+
 export const PATTERN_PRESETS: Record<PatternPresetId, PatternPreset> = {
   jirafa: {
     id: 'jirafa',
     label: 'Jirafita AMIGUMINAT',
-    description: 'Jirafa ensamblada de 7 secciones y 11 piezas físicas',
+    description: 'Jirafa ensamblada de 9 secciones y 17 piezas físicas',
     pattern: DEFAULT_GIRAFFE_PATTERN,
+  },
+  pulpo: {
+    id: 'pulpo',
+    label: 'Pulpito kawaii',
+    description: 'Pulpo con 8 tentáculos radiales, mejillas simétricas y corona dpa/picot',
+    pattern: OCTOPUS_KAWAII_PATTERN,
   },
   bolita: {
     id: 'bolita',

@@ -10,7 +10,7 @@ interface HeaderBarProps {
   onResetGiraffe: () => void;
 }
 
-const PRESET_LIST: PatternPresetId[] = ['jirafa', 'calabaza', 'bolita', 'curva'];
+const PRESET_LIST: PatternPresetId[] = ['jirafa', 'pulpo', 'calabaza', 'bolita', 'curva'];
 
 export function HeaderBar({
   pattern,
@@ -176,6 +176,29 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
+                  Autocompletado inteligente (tipo IDE)
+                </h3>
+                <div className="rounded-xl bg-pastel-soft p-3 text-xs leading-relaxed text-charcoal">
+                  Escribe en el editor de código y usa{' '}
+                  <kbd className="rounded border border-pastel bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                    Ctrl+Space
+                  </kbd>{' '}
+                  para abrir sugerencias contextuales (siguiente vuelta, puntos restantes, colores,{' '}
+                  <code className="font-mono">Forma:</code> y <code className="font-mono">Conectar:</code>).
+                  Navega con{' '}
+                  <kbd className="rounded border border-pastel bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                    ↑↓
+                  </kbd>{' '}
+                  y acepta con{' '}
+                  <kbd className="rounded border border-pastel bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                    Tab
+                  </kbd>{' '}
+                  (o clic).
+                </div>
+              </section>
+
+              <section>
+                <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
                   Puntos y técnicas soportadas
                 </h3>
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
@@ -189,22 +212,46 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                     <strong className="font-mono">aum / inc</strong> — Aumento (1→2)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">aum3</strong> — Aumento triple (1→3)
+                    <strong className="font-mono">aum3 / w</strong> — Aumento triple (1→3)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">dism / dis / dec</strong> — Disminución (2→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">dism3</strong> — Disminución triple (3→1)
+                    <strong className="font-mono">dism3 / m</strong> — Disminución triple (3→1)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pma / pa</strong> — Medio alto / Alto
+                    <strong className="font-mono">pma / mv</strong> — Medio punto alto
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">pd / cad</strong> — Deslizado / Cadena
+                    <strong className="font-mono">pa / vareta</strong> — Punto alto
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
-                    <strong className="font-mono">bobble / puff / piña</strong> — Bulto 3D
+                    <strong className="font-mono">dpa / tpa</strong> — Alto doble / triple
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">pd / sl st / cad</strong> — Deslizado / Cadena
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">bobble / piña</strong> — Palomita / bulto 3D
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">puff / garbanzo</strong> — Puff suave 3D
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">fp / bp</strong> — Relieve delantero / trasero
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">cangrejo</strong> — Borde en punto cangrejo
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">picot</strong> — Piquito decorativo (0→1)
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">abanico / concha</strong> — 5 pa en 1 pt (1→5)
+                  </div>
+                  <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
+                    <strong className="font-mono">saltar / sk</strong> — Saltar punto (1→0)
                   </div>
                   <div className="rounded-lg bg-pastel-soft px-2.5 py-1.5">
                     <strong className="font-mono">BLO / FLO / ambas</strong> — Hebras y quiebre
@@ -219,8 +266,8 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
 {`Forma: borde-aplanado   # normal | borde-aplanado | plana | oval | parche
 Conectar: CUERPO, arriba, incrustado, prof 78%
-Conectar: CUERPO, lados, aplanado, altura 76%, prof 24%, ángulo 36°
-Conectar: CABEZA, frente-izq, parche, altura 78%`}
+Conectar: CABEZA, abajo, cosido, prof 18%, ángulo 48°
+Conectar: CABEZA, frente, parche, altura 28%`}
                 </pre>
               </section>
 

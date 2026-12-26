@@ -25,8 +25,15 @@ const BODY_HEIGHT_MULT: Record<StitchBodyType, number> = {
   pb: 1.0,
   pma: 1.48,
   pa: 1.98,
+  dpa: 2.55,
+  tpa: 3.1,
   cad: 0.62,
   bobble: 1.15,
+  puff: 1.22,
+  fp: 1.08,
+  bp: 1.04,
+  cangrejo: 0.92,
+  picot: 1.32,
 };
 
 const BODY_WIDTH_MULT: Record<StitchBodyType, number> = {
@@ -34,8 +41,15 @@ const BODY_WIDTH_MULT: Record<StitchBodyType, number> = {
   pb: 1.0,
   pma: 1.0,
   pa: 1.0,
+  dpa: 1.0,
+  tpa: 1.0,
   cad: 0.96,
   bobble: 1.08,
+  puff: 1.1,
+  fp: 1.0,
+  bp: 1.0,
+  cangrejo: 1.06,
+  picot: 0.94,
 };
 
 export interface TopologyEdge {

@@ -234,4 +234,27 @@ Forma: parche
     const solvedBody = solveCrochetPiece(bodyParsed, bodyParsed.rounds, 'X');
     expect(solvedBody.torsoHeight).toBeLessThan(solvedBody.height * 0.8);
   });
+
+  it('produce vueltas más altas para dpa y tpa que para pa', () => {
+    const makeTall = (stitch: string) => `ALTURA
+1v: am de 12pb (12)
+2v: 12${stitch} (12)`;
+
+    const avgY = (stitch: string) => {
+      const p = parseCrochetPattern(makeTall(stitch), DEFAULT_YARN_PALETTE).pieces[0];
+      const s = solveCrochetPiece(p, p.rounds, 'X');
+      const r = s.rings[1];
+      let sum = 0;
+      for (let j = 0; j < r.count; j += 1) {
+        sum += s.positions[(r.nodeStart + j) * 3 + 1];
+      }
+      return sum / r.count;
+    };
+
+    const paY = avgY('pa');
+    const dpaY = avgY('dpa');
+    const tpaY = avgY('tpa');
+    expect(dpaY).toBeGreaterThan(paY + 0.1);
+    expect(tpaY).toBeGreaterThan(dpaY + 0.1);
+  });
 });

@@ -37,9 +37,18 @@ const STITCH_SPECS: Record<
   dism3: { consumes: 3, produces: 1, heightFactor: 1.0, yarnFactor: 1.0, bodyType: 'pb', shaping: 'dec' },
   pma: { consumes: 1, produces: 1, heightFactor: 1.48, yarnFactor: 1.35, bodyType: 'pma', shaping: 'normal' },
   pa: { consumes: 1, produces: 1, heightFactor: 1.98, yarnFactor: 1.75, bodyType: 'pa', shaping: 'normal' },
+  dpa: { consumes: 1, produces: 1, heightFactor: 2.55, yarnFactor: 2.25, bodyType: 'dpa', shaping: 'normal' },
+  tpa: { consumes: 1, produces: 1, heightFactor: 3.1, yarnFactor: 2.75, bodyType: 'tpa', shaping: 'normal' },
   pd: { consumes: 1, produces: 1, heightFactor: 0.42, yarnFactor: 0.65, bodyType: 'pd', shaping: 'normal' },
   cad: { consumes: 0, produces: 1, heightFactor: 0.62, yarnFactor: 0.55, bodyType: 'cad', shaping: 'chain' },
   bobble: { consumes: 1, produces: 1, heightFactor: 1.18, yarnFactor: 2.6, bodyType: 'bobble', shaping: 'bobble' },
+  puff: { consumes: 1, produces: 1, heightFactor: 1.22, yarnFactor: 2.4, bodyType: 'puff', shaping: 'bobble' },
+  fp: { consumes: 1, produces: 1, heightFactor: 1.08, yarnFactor: 1.35, bodyType: 'fp', shaping: 'normal' },
+  bp: { consumes: 1, produces: 1, heightFactor: 1.04, yarnFactor: 1.35, bodyType: 'bp', shaping: 'normal' },
+  cangrejo: { consumes: 1, produces: 1, heightFactor: 0.92, yarnFactor: 1.45, bodyType: 'cangrejo', shaping: 'normal' },
+  picot: { consumes: 0, produces: 1, heightFactor: 1.32, yarnFactor: 1.75, bodyType: 'picot', shaping: 'chain' },
+  abanico: { consumes: 1, produces: 5, heightFactor: 1.98, yarnFactor: 1.75, bodyType: 'pa', shaping: 'inc' },
+  saltar: { consumes: 1, produces: 0, heightFactor: 0.0, yarnFactor: 0.0, bodyType: 'pb', shaping: 'normal' },
 };
 
 const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
@@ -586,13 +595,13 @@ function parseExpression(
     return;
   }
 
-  // Bare whole-round stitch shorthand at depth 0 (e.g. "pb", "solo pb", "BLO pb", "sl st")
+  // Bare whole-round stitch shorthand at depth 0 (e.g. "pb", "solo pb", "BLO pb", "sl st", "dpa", "fp")
   if (depth === 0) {
     const bareRoundCount = context.prevProduced ?? context.declaredCount;
     const bareMatch = expr
       .trim()
       .match(
-        /^(?:solo\s+)?(?:(BLO|FLO)\s+)?(pma|mpa|hdc|pa|dc|pd|pe|pr|sl\s*st|pb|mp|sc|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?)(?:\s+(?:en\s+)?(BLO|FLO))?$/i
+        /^(?:solo\s+)?(?:(BLO|FLO)\s+)?(puntos?\s+altos?\s+dobles?|puntos?\s+altos?\s+triples?|varetas?\s+dobles?|varetas?\s+triples?|medias?\s+varetas?|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|punto\s+cangrejo|varetas?|dpa|pad|vd|tr|tpa|pat|vt|dtr|pma|mpa|hdc|mv|sl\s*st|fpdc|fpsc|fp|pbr|bpdc|bpsc|bp|pbra|cangrejo|pbi|pc|pb|mp|sc|pa|dc|pd|pe|pr)(?:\s+(?:en\s+)?(BLO|FLO))?$/i
       );
     if (bareMatch && bareRoundCount !== null && bareRoundCount >= 2) {
       const mod = (bareMatch[1] ?? bareMatch[3] ?? '').toUpperCase();
@@ -600,10 +609,15 @@ function parseExpression(
         state.loopMode = mod;
       }
       const alias = normalizeText(bareMatch[2]).replace(/\s+/g, ' ');
-      let rawType: 'pma' | 'pb' | 'pa' | 'pd' = 'pb';
-      if (/^(?:pma|mpa|hdc|punto.*medio)/.test(alias)) rawType = 'pma';
-      else if (/^(?:pa|dc|punto.*alto)/.test(alias)) rawType = 'pa';
+      let rawType: 'pma' | 'pb' | 'pa' | 'dpa' | 'tpa' | 'pd' | 'fp' | 'bp' | 'cangrejo' = 'pb';
+      if (/^(?:tpa|pat|vt|dtr|punto.*triple|vareta.*triple)/.test(alias)) rawType = 'tpa';
+      else if (/^(?:dpa|pad|vd|tr|punto.*doble|vareta.*doble)/.test(alias)) rawType = 'dpa';
+      else if (/^(?:pma|mpa|hdc|mv|media.*vareta|punto.*medio)/.test(alias)) rawType = 'pma';
+      else if (/^(?:pa|dc|vareta|punto.*alto)/.test(alias)) rawType = 'pa';
       else if (/^(?:pd|pe|pr|sl ?st|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
+      else if (/^(?:fp|fpdc|fpsc|pbr)/.test(alias)) rawType = 'fp';
+      else if (/^(?:bp|bpdc|bpsc|pbra)/.test(alias)) rawType = 'bp';
+      else if (/^(?:cangrejo|pbi|pc|punto cangrejo)/.test(alias)) rawType = 'cangrejo';
 
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += bareRoundCount * spec.consumes;
@@ -847,17 +861,19 @@ function parseExpression(
       continue;
     }
 
-    const resolveBodyKey = (raw: string | undefined): 'pb' | 'pma' | 'pa' => {
+    const resolveBodyKey = (raw: string | undefined): 'pb' | 'pma' | 'pa' | 'dpa' | 'tpa' => {
       if (!raw) return 'pb';
       const n = normalizeText(raw);
-      if (n === 'pma' || n === 'mpa' || n === 'hdc') return 'pma';
-      if (n === 'pa' || n === 'dc') return 'pa';
+      if (n === 'tpa' || n === 'pat' || n === 'vt' || n === 'dtr') return 'tpa';
+      if (n === 'dpa' || n === 'pad' || n === 'vd' || n === 'tr') return 'dpa';
+      if (n === 'pma' || n === 'mpa' || n === 'hdc' || n === 'mv') return 'pma';
+      if (n === 'pa' || n === 'dc' || n === 'vareta') return 'pa';
       return 'pb';
     };
 
-    // Triple increase: aum3, aumt, aum triple (+ optional body type & suffix multiplier)
+    // Triple increase: aum3, aumt, aum triple, w (+ optional body type & suffix multiplier)
     const inc3Match = rest.match(
-      /^(\d+)?\s*(?:aum\s*3|aumt|aum\s+triple|inc\s*3)(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:aum\s*3|aumt|aum\s+triple|inc\s*3|w)(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (inc3Match) {
       const lead = inc3Match[1] ? Number(inc3Match[1]) : 1;
@@ -886,9 +902,9 @@ function parseExpression(
       continue;
     }
 
-    // Triple decrease: dism3, dis3, dismt, dism triple (+ optional inv / body type & suffix mult)
+    // Triple decrease: dism3, dis3, dismt, dism triple, m (+ optional inv / body type & suffix mult)
     const dec3Match = rest.match(
-      /^(\d+)?\s*(?:dism\s*3|dis\s*3|dec\s*3|dismt|dism\s+triple)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:dism\s*3|dis\s*3|dec\s*3|dismt|dism\s+triple|m)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (dec3Match) {
       const lead = dec3Match[1] ? Number(dec3Match[1]) : 1;
@@ -917,9 +933,9 @@ function parseExpression(
       continue;
     }
 
-    // Standard increase (supports "aum", "inc", "aumento", "aum × 6", "aum pma", etc.)
+    // Standard increase (supports "aum", "inc", "aumento", "aum × 6", "aum dpa", etc.)
     const incMatch = rest.match(
-      /^(\d+)?\s*(?:aum|inc|aumentos?)(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:aum|inc|aumentos?)(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (incMatch) {
       const lead = incMatch[1] ? Number(incMatch[1]) : 1;
@@ -950,7 +966,7 @@ function parseExpression(
 
     // Standard or invisible decrease ("dis", "dism", "dec", "disminución", "dis × 6", "dism inv")
     const decMatch = rest.match(
-      /^(\d+)?\s*(?:dism|disminuci[oó]n(?:es)?|dis|dec)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(pma|mpa|hdc|pa|dc|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:dism|disminuci[oó]n(?:es)?|dis|dec)(?:\s+(?:invisible|inv))?(?:\s+(?:de\s+)?(tpa|pat|vt|dtr|dpa|pad|vd|tr|pma|mpa|hdc|mv|pa|dc|vareta|pb|mp|sc))?(?=$|[\s,;+·•|×xX*)])/i
     );
     if (decMatch) {
       const lead = decMatch[1] ? Number(decMatch[1]) : 1;
@@ -979,9 +995,80 @@ function parseExpression(
       continue;
     }
 
-    // Textured cluster stitches: bobble, puff, piña, pina, popcorn, garbanzo
+    // Skip stitch: "1saltar", "saltar 2", "2sk", "skip 1" (consumes base without producing stitches)
+    const skipMatch = rest.match(/^(\d+)?\s*(?:saltar|sal|skip|sk)(?:\s+(\d+))?(?=$|[\s,;+·•|×xX*)])/i);
+    if (skipMatch) {
+      const lead = skipMatch[1] ? Number(skipMatch[1]) : skipMatch[2] ? Number(skipMatch[2]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + skipMatch[0].length);
+      const count = lead * mult;
+      state.consumedCount += count;
+      state.baseCursor += count;
+      lastWasStitch = false;
+      i += skipMatch[0].length + consumedLen;
+      continue;
+    }
+
+    // Shell / fan stitch: "abanico", "concha", "shell" (1 base stitch -> 5 tall pa stitches)
+    const fanMatch = rest.match(/^(\d+)?\s*(?:abanicos?|conchas?|shells?)(?=$|[\s,;+·•|×xX*)])/i);
+    if (fanMatch) {
+      const lead = fanMatch[1] ? Number(fanMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + fanMatch[0].length);
+      const count = lead * mult;
+      const spec = STITCH_SPECS.abanico;
+      state.consumedCount += count;
+      state.producedCount += count * 5;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          'abanico',
+          spec.bodyType,
+          spec.shaping,
+          [pIdx],
+          5,
+          spec.heightFactor,
+          spec.yarnFactor
+        );
+      }
+      lastWasStitch = count > 0;
+      i += fanMatch[0].length + consumedLen;
+      continue;
+    }
+
+    // Puff / garbanzo cluster (distinct soft relief from bobble)
+    const puffMatch = rest.match(/^(\d+)?\s*(?:puffs?|garbanzos?)(?=$|[\s,;+·•|×xX*)])/i);
+    if (puffMatch) {
+      const lead = puffMatch[1] ? Number(puffMatch[1]) : 1;
+      const { mult, consumedLen } = readSuffixMultiplier(i + puffMatch[0].length);
+      const count = lead * mult;
+      const spec = STITCH_SPECS.puff;
+      state.consumedCount += count;
+      state.producedCount += count;
+      state.lastBatchStart = state.stitches.length;
+      for (let k = 0; k < count; k += 1) {
+        const pIdx = state.baseCursor;
+        state.baseCursor += 1;
+        pushStitchUnits(
+          state,
+          'puff',
+          spec.bodyType,
+          spec.shaping,
+          [pIdx],
+          1,
+          spec.heightFactor,
+          spec.yarnFactor
+        );
+      }
+      lastWasStitch = count > 0;
+      i += puffMatch[0].length + consumedLen;
+      continue;
+    }
+
+    // Textured bobble cluster stitches: bobble, piña, pina, popcorn, palomita
     const bobbleMatch = rest.match(
-      /^(\d+)?\s*(?:bobble|puff|pi[nñ]a|popcorn|garbanzo)(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(?:bobbles?|pi[nñ]as?|popcorns?|palomitas?)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (bobbleMatch) {
       const lead = bobbleMatch[1] ? Number(bobbleMatch[1]) : 1;
@@ -1010,20 +1097,37 @@ function parseExpression(
       continue;
     }
 
-    // Standard single-base stitch tokens (Spanish + common English aliases, longest first)
+    // Standard single-base stitch tokens (Spanish + LATAM + English aliases, longest first)
     const stitchMatch = rest.match(
-      /^(\d+)?\s*(puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|cadenas?|pma|mpa|hdc|sl\s*st|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
+      /^(\d+)?\s*(puntos?\s+altos?\s+dobles?|puntos?\s+altos?\s+triples?|varetas?\s+dobles?|varetas?\s+triples?|medias?\s+varetas?|puntos?\s+medios?\s+altos?|puntos?\s+altos?|puntos?\s+deslizados?|puntos?\s+enanos?|puntos?\s+bajos?|punto\s+cangrejo|relieve[-\s]delante|relieve[-\s]del|relieve[-\s]atras|relieve[-\s]detras|cadenas?|varetas?|cangrejo|picots?|dpa|pad|vd|tr|tpa|pat|vt|dtr|pma|mpa|hdc|mv|sl\s*st|fpdc|fpsc|fp|pbr|bpdc|bpsc|bp|pbra|pbi|pc|pb|mp|sc|pa|dc|pd|pe|pr|cad|ch)(?=$|[\s,;+·•|×xX*)])/i
     );
     if (stitchMatch) {
       const lead = stitchMatch[1] ? Number(stitchMatch[1]) : 1;
       const { mult, consumedLen } = readSuffixMultiplier(i + stitchMatch[0].length);
       const count = lead * mult;
       const alias = normalizeText(stitchMatch[2]).replace(/\s+/g, ' ');
-      let rawType: 'pma' | 'pb' | 'pa' | 'pd' | 'cad' = 'pb';
-      if (/^(?:pma|mpa|hdc|punto.*medio)/.test(alias)) rawType = 'pma';
-      else if (/^(?:pa|dc|punto.*alto)/.test(alias)) rawType = 'pa';
+      let rawType:
+        | 'pma'
+        | 'pb'
+        | 'pa'
+        | 'dpa'
+        | 'tpa'
+        | 'pd'
+        | 'cad'
+        | 'fp'
+        | 'bp'
+        | 'cangrejo'
+        | 'picot' = 'pb';
+      if (/^(?:tpa|pat|vt|dtr|punto.*triple|vareta.*triple)/.test(alias)) rawType = 'tpa';
+      else if (/^(?:dpa|pad|vd|tr|punto.*doble|vareta.*doble)/.test(alias)) rawType = 'dpa';
+      else if (/^(?:pma|mpa|hdc|mv|media.*vareta|punto.*medio)/.test(alias)) rawType = 'pma';
+      else if (/^(?:pa|dc|vareta|punto.*alto)/.test(alias)) rawType = 'pa';
       else if (/^(?:pd|pe|pr|sl ?st|punto.*deslizado|punto.*enano)/.test(alias)) rawType = 'pd';
       else if (/^(?:cad|ch|cadena)/.test(alias)) rawType = 'cad';
+      else if (/^(?:fp|fpdc|fpsc|pbr|relieve[-\s]del)/.test(alias)) rawType = 'fp';
+      else if (/^(?:bp|bpdc|bpsc|pbra|relieve[-\s](?:atras|detras))/.test(alias)) rawType = 'bp';
+      else if (/^(?:cangrejo|pbi|pc|punto cangrejo)/.test(alias)) rawType = 'cangrejo';
+      else if (/^picot/.test(alias)) rawType = 'picot';
 
       const spec = STITCH_SPECS[rawType];
       state.consumedCount += count * spec.consumes;

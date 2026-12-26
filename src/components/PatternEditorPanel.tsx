@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Blocks,
@@ -10,11 +10,16 @@ import {
   Palette,
   Plus,
   ScrollText,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { ParsedPattern, RenderMode, YarnColor } from '../types/amigurumi';
 import { VisualPatternBuilder } from './VisualPatternBuilder';
 import { AssemblyConnectionsPanel } from './AssemblyConnectionsPanel';
+import {
+  getPatternAutocomplete,
+  type AutocompleteItem,
+} from '../parser/patternAutocomplete';
 
 interface PatternEditorPanelProps {
   patternText: string;
@@ -47,7 +52,104 @@ export function PatternEditorPanel({
   const [showAddColor, setShowAddColor] = useState(false);
   const [validatorOpen, setValidatorOpen] = useState(true);
 
+  // IDE Autocomplete state
+  const [cursorPos, setCursorPos] = useState(0);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [userNavigated, setUserNavigated] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [forceOpen, setForceOpen] = useState(false);
+
   const lines = patternText.split(/\r?\n/);
+
+  const autocomplete = useMemo(
+    () => getPatternAutocomplete(patternText, cursorPos, palette),
+    [patternText, cursorPos, palette]
+  );
+
+  const showAutocomplete =
+    editorMode === 'code' &&
+    !dismissed &&
+    (editorFocused || forceOpen) &&
+    autocomplete.items.length > 0;
+
+  const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, autocomplete.items.length - 1));
+
+  const syncCursor = (el?: HTMLTextAreaElement | null) => {
+    const target = el ?? textareaRef.current;
+    if (!target) return;
+    setCursorPos(target.selectionStart ?? 0);
+  };
+
+  const applySuggestion = (item: AutocompleteItem) => {
+    const before = patternText.slice(0, autocomplete.replaceStart);
+    const after = patternText.slice(autocomplete.replaceEnd);
+    const nextText = `${before}${item.insertText}${after}`;
+    const nextCursor = autocomplete.replaceStart + item.insertText.length;
+
+    onPatternTextChange(nextText);
+    setCursorPos(nextCursor);
+    setSelectedIdx(0);
+    setUserNavigated(false);
+    setDismissed(false);
+    setForceOpen(false);
+
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleEditorKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+      e.preventDefault();
+      setDismissed(false);
+      setForceOpen(true);
+      setSelectedIdx(0);
+      setUserNavigated(false);
+      syncCursor(e.currentTarget);
+      return;
+    }
+
+    if (!showAutocomplete) return;
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setDismissed(true);
+      setForceOpen(false);
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIdx((prev) => (prev + 1) % autocomplete.items.length);
+      setUserNavigated(true);
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIdx((prev) => (prev - 1 + autocomplete.items.length) % autocomplete.items.length);
+      setUserNavigated(true);
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const item = autocomplete.items[safeSelectedIdx];
+      if (item) applySuggestion(item);
+      return;
+    }
+
+    if (e.key === 'Enter' && userNavigated) {
+      e.preventDefault();
+      const item = autocomplete.items[safeSelectedIdx];
+      if (item) applySuggestion(item);
+    }
+  };
 
   const handleScroll = () => {
     if (textareaRef.current && gutterRef.current) {
@@ -71,6 +173,7 @@ export function PatternEditorPanel({
     const lineLen = allLines[lineNumber - 1]?.length ?? 0;
     el.focus();
     el.setSelectionRange(offset, offset + lineLen);
+    setCursorPos(offset);
     const targetScrollTop = Math.max(0, (lineNumber - 4) * 22);
     el.scrollTop = targetScrollTop;
     if (gutterRef.current) {
@@ -298,14 +401,107 @@ export function PatternEditorPanel({
             ref={textareaRef}
             id="pattern-editor"
             value={patternText}
-            onChange={(e) => onPatternTextChange(e.target.value)}
+            onChange={(e) => {
+              onPatternTextChange(e.target.value);
+              setCursorPos(e.target.selectionStart ?? 0);
+              setDismissed(false);
+              setSelectedIdx(0);
+              setUserNavigated(false);
+            }}
+            onClick={(e) => {
+              setCursorPos(e.currentTarget.selectionStart ?? 0);
+              setDismissed(false);
+            }}
+            onKeyUp={(e) => {
+              if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+                setCursorPos(e.currentTarget.selectionStart ?? 0);
+                setDismissed(false);
+              }
+            }}
+            onFocus={() => setEditorFocused(true)}
+            onBlur={() => {
+              // Brief delay lets click on suggestion fire before closing
+              window.setTimeout(() => setEditorFocused(false), 140);
+            }}
+            onKeyDown={handleEditorKeyDown}
             onScroll={handleScroll}
             spellCheck={false}
             wrap="off"
             aria-label="Código del patrón de crochet en español"
             className="pattern-textarea soft-scroll h-full w-full resize-none overflow-auto bg-transparent px-3 py-2.5 font-mono text-[12px] text-charcoal outline-none placeholder:text-charcoal/35"
-            placeholder="Escribe tu patrón aquí... Ej: CUERPO DE LA CALABAZA&#10;1️⃣ Ronda 1: MR → 6 pb dentro (6)"
+            placeholder="Escribe tu patrón aquí... Ej: CUERPO&#10;1v: am de 6pb (6)"
           />
+        </div>
+      )}
+
+      {/* Docked IDE-style autocomplete suggestions panel */}
+      {showAutocomplete && (
+        <div
+          id="autocomplete-panel"
+          role="listbox"
+          aria-label="Sugerencias de crochet"
+          className="border-b border-pastel bg-[#FFF6F2] px-2.5 py-1.5"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+            <span className="inline-flex min-w-0 items-center gap-1 truncate font-extrabold text-coral-dark">
+              <Sparkles className="h-3 w-3 shrink-0" />
+              <span className="truncate">{autocomplete.contextLabel}</span>
+            </span>
+            <span className="shrink-0 font-mono text-[9px] font-bold text-charcoal/50">
+              Tab aceptar · ↑↓ · Esc
+            </span>
+          </div>
+          <div className="soft-scroll max-h-36 space-y-0.5 overflow-y-auto">
+            {autocomplete.items.map((item, idx) => {
+              const isSelected = idx === safeSelectedIdx;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applySuggestion(item);
+                  }}
+                  onMouseEnter={() => setSelectedIdx(idx)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11px] transition ${
+                    isSelected
+                      ? 'bg-coral text-white shadow-2xs'
+                      : 'text-charcoal hover:bg-pastel-soft'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {item.colorHex && (
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                        style={{ backgroundColor: item.colorHex }}
+                      />
+                    )}
+                    <code className="shrink-0 font-mono text-[11px] font-extrabold">
+                      {item.label}
+                    </code>
+                    <span
+                      className={`truncate text-[10px] ${
+                        isSelected ? 'text-white/90' : 'text-charcoal/60'
+                      }`}
+                    >
+                      {item.detail}
+                    </span>
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                      isSelected
+                        ? 'bg-white/25 text-white'
+                        : 'bg-pastel-soft text-charcoal/70'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
