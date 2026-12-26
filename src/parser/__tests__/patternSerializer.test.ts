@@ -24,7 +24,9 @@ describe('patternSerializer (sincronización Visual ↔ Código)', () => {
     expect(reparsed.pieces).toHaveLength(originalParsed.pieces.length);
     expect(reparsed.totalStitches).toBe(originalParsed.totalStitches);
     expect(serialized).toContain('PATAS (×2)');
-    expect(serialized).toContain('7v-11v: 36pb (36)');
+    expect(serialized).toContain('7v-9v: 36pb (36)');
+    expect(serialized).toContain('Forma: oval');
+    expect(serialized).toContain('Conectar: CUERPO, arriba, incrustado');
   });
 
   it('hace round-trip sin errores para la calabaza preservando rangos y gajos', () => {

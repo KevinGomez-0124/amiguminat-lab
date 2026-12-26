@@ -145,11 +145,11 @@ Color: rosa coral`;
 
     expect(parsed.hasErrors).toBe(false);
     expect(parsed.errorRoundsCount).toBe(0);
-    expect(parsed.pieces).toHaveLength(7);
-    expect(parsed.totalPhysicalPieces).toBe(11);
-    expect(parsed.totalRoundsUnique).toBe(75);
-    expect(parsed.validRoundsCount).toBe(75);
-    expect(parsed.totalStitches).toBe(1488);
+    expect(parsed.pieces).toHaveLength(9);
+    expect(parsed.totalPhysicalPieces).toBe(17);
+    expect(parsed.totalRoundsUnique).toBe(79);
+    expect(parsed.validRoundsCount).toBe(79);
+    expect(parsed.totalStitches).toBe(1890);
 
     const byColor = new Map<string, number>();
     for (const piece of parsed.pieces) {
@@ -160,9 +160,9 @@ Color: rosa coral`;
       }
     }
 
-    expect(byColor.get('Amarillo')).toBe(1194);
-    expect(byColor.get('Café')).toBe(204);
-    expect(byColor.get('Blanco')).toBe(90);
+    expect(byColor.get('Amarillo')).toBe(1416);
+    expect(byColor.get('Café')).toBe(402);
+    expect(byColor.get('Blanco')).toBe(72);
   });
 
   it('expande rangos de vueltas correctamente', () => {

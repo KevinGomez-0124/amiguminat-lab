@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_GIRAFFE_PATTERN, DEFAULT_YARN_PALETTE } from '../../data/defaultPattern';
+import { parseCrochetPattern } from '../../parser/crochetParser';
+import { detectNeckTubeInfo, resolveAssemblyGraph } from '../assemblyGraph';
+
+describe('assemblyGraph', () => {
+  it('detecta automáticamente el cuello estructural largo en un CUERPO con remate estrecho', () => {
+    const pattern = `CUERPO
+Color: amarillo
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-7v: 24pb (24)
+8v: (2pb, 1dism)×6 (18)
+9v: (1pb, 1dism)×6 (12)
+10v-14v: 12pb (12)
+
+CABEZA
+Color: amarillo
+1v: am de 6pb (6)
+2v: 6aum (12)`;
+
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    const neck = detectNeckTubeInfo(parsed.pieces[0]);
+    expect(neck.hasNeckTube).toBe(true);
+    expect(neck.neckRoundsCount).toBeGreaterThanOrEqual(5);
+
+    const graph = resolveAssemblyGraph(parsed);
+    const headConn = graph.byId.get(parsed.pieces[1].id);
+    expect(headConn?.parentName).toBe('CUERPO');
+    expect(headConn?.joinType).toBe('incrustado');
+    expect(headConn?.insertDepth).toBeCloseTo(0.78, 2);
+  });
+
+  it('respeta directivas explícitas Forma y Conectar del patrón real de jirafa', () => {
+    const parsed = parseCrochetPattern(DEFAULT_GIRAFFE_PATTERN, DEFAULT_YARN_PALETTE);
+    const graph = resolveAssemblyGraph(parsed);
+
+    expect(graph.rootId).toBe(parsed.pieces[0].id);
+
+    const cabeza = graph.nodes.find((n) => n.role === 'head');
+    expect(cabeza?.explicit).toBe(true);
+    expect(cabeza?.joinType).toBe('incrustado');
+    expect(cabeza?.insertDepth).toBeCloseTo(0.78, 2);
+
+    const brazos = graph.nodes.find((n) => n.role === 'arm');
+    expect(brazos?.shapeMode).toBe('borde-aplanado');
+    expect(brazos?.joinType).toBe('aplanado');
+    expect(brazos?.heightRatio).toBeCloseTo(0.76, 2);
+
+    const orejas = graph.nodes.find((n) => n.role === 'ear');
+    expect(orejas?.shapeMode).toBe('plana');
+
+    const hocico = graph.nodes.find((n) => n.role === 'snout');
+    expect(hocico?.shapeMode).toBe('oval');
+
+    const manchas = graph.nodes.filter((n) => n.role === 'spot');
+    expect(manchas).toHaveLength(2);
+    expect(manchas.every((m) => m.shapeMode === 'parche' && m.joinType === 'parche')).toBe(true);
+
+    // Topological order guarantees every parent appears before its children
+    const seen = new Set<string>();
+    for (const node of graph.topoOrder) {
+      if (node.parentId) {
+        expect(seen.has(node.parentId)).toBe(true);
+      }
+      seen.add(node.pieceId);
+    }
+  });
+
+  it('rompe ciclos accidentales de conexión sin colapsar', () => {
+    const cyclic = `PIEZA A
+Color: amarillo
+Conectar: PIEZA B, arriba, cosido
+1v: am de 6pb (6)
+
+PIEZA B
+Color: café
+Conectar: PIEZA A, arriba, cosido
+1v: am de 6pb (6)`;
+
+    const parsed = parseCrochetPattern(cyclic, DEFAULT_YARN_PALETTE);
+    const graph = resolveAssemblyGraph(parsed);
+    expect(graph.topoOrder).toHaveLength(2);
+    // At least one node must have been promoted to root to break the cycle
+    expect(graph.nodes.some((n) => n.parentId === null)).toBe(true);
+  });
+});

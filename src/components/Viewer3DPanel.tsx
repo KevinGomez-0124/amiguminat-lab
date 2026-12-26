@@ -257,22 +257,66 @@ export function Viewer3DPanel({
             </button>
           </div>
 
-          <button
-            id="toggle-topology-mode"
-            type="button"
-            onClick={() => onRenderModeChange(renderMode === 'fabric' ? 'topology' : 'fabric')}
-            className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-extrabold shadow-xs backdrop-blur-sm transition ${
-              renderMode === 'topology'
-                ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                : 'border-pastel/90 bg-cream/90 text-charcoal/80 hover:bg-pastel-soft'
-            }`}
-            title="Alternar entre tejido realista y malla topológica de tensión"
+          <div
+            className="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-pastel/90 bg-cream/90 p-1 shadow-xs backdrop-blur-sm"
+            role="group"
+            aria-label="Modo de visualización 3D"
           >
-            <Grid2X2 className="h-3.5 w-3.5" />
-            <span>{renderMode === 'topology' ? 'Malla de tensión' : 'Tejido'}</span>
-          </button>
+            <button
+              id="render-mode-fabric"
+              type="button"
+              onClick={() => onRenderModeChange('fabric')}
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition ${
+                renderMode === 'fabric'
+                  ? 'bg-coral text-white shadow-2xs'
+                  : 'text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+              title="Tejido realista con textura de algodón"
+            >
+              Tejido
+            </button>
+            <button
+              id="render-mode-connections"
+              type="button"
+              onClick={() => onRenderModeChange('connections')}
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition ${
+                renderMode === 'connections'
+                  ? 'bg-yellow text-charcoal shadow-2xs'
+                  : 'text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+              title="Rayos X de uniones, anclajes e incrustación de cuello"
+            >
+              Uniones
+            </button>
+            <button
+              id="render-mode-topology"
+              type="button"
+              onClick={() => onRenderModeChange('topology')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition ${
+                renderMode === 'topology'
+                  ? 'bg-emerald-500 text-white shadow-2xs'
+                  : 'text-charcoal/70 hover:bg-pastel-soft'
+              }`}
+              title="Malla topológica de tensión"
+            >
+              <Grid2X2 className="h-3 w-3" />
+              Malla
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Connections X-Ray legend */}
+      {renderMode === 'connections' && (
+        <div className="pointer-events-none absolute left-3 bottom-[104px] hidden items-center gap-2 rounded-full border border-amber-300/90 bg-cream/92 px-2.5 py-1 text-[10px] font-bold text-charcoal/80 shadow-2xs backdrop-blur-xs sm:inline-flex">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-yellow border border-amber-500/40" /> Padre / Eje incrustado
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-coral" /> Anclaje hijo
+          </span>
+        </div>
+      )}
 
       {/* Strain legend when in topology inspection mode */}
       {renderMode === 'topology' && (

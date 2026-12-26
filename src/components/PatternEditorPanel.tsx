@@ -6,13 +6,15 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
+  GitBranch,
   Palette,
   Plus,
   ScrollText,
   X,
 } from 'lucide-react';
-import type { ParsedPattern, YarnColor } from '../types/amigurumi';
+import type { ParsedPattern, RenderMode, YarnColor } from '../types/amigurumi';
 import { VisualPatternBuilder } from './VisualPatternBuilder';
+import { AssemblyConnectionsPanel } from './AssemblyConnectionsPanel';
 
 interface PatternEditorPanelProps {
   patternText: string;
@@ -22,6 +24,8 @@ interface PatternEditorPanelProps {
   onUpdateColorHex: (id: string, hex: string) => void;
   onAddColor: (name: string, hex: string) => void;
   onRemoveColor: (id: string) => void;
+  renderMode: RenderMode;
+  onRenderModeChange: (mode: RenderMode) => void;
 }
 
 export function PatternEditorPanel({
@@ -32,10 +36,12 @@ export function PatternEditorPanel({
   onUpdateColorHex,
   onAddColor,
   onRemoveColor,
+  renderMode,
+  onRenderModeChange,
 }: PatternEditorPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
-  const [editorMode, setEditorMode] = useState<'code' | 'visual'>('code');
+  const [editorMode, setEditorMode] = useState<'code' | 'visual' | 'assembly'>('code');
   const [newColorName, setNewColorName] = useState('');
   const [newColorHex, setNewColorHex] = useState('#42B3A6');
   const [showAddColor, setShowAddColor] = useState(false);
@@ -88,10 +94,10 @@ export function PatternEditorPanel({
     >
       {/* Panel header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-pastel bg-pastel-soft/70 px-3 py-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <ScrollText className="h-4 w-4 text-coral-dark" />
           <h2 className="font-display text-sm font-bold text-charcoal">
-            Editor de Patrón
+            Editor
           </h2>
           <span className="hidden text-[11px] font-bold text-charcoal/50 xl:inline">
             {parsed.pieces.length} pzs · {parsed.totalRoundsUnique} v
@@ -117,6 +123,21 @@ export function PatternEditorPanel({
           >
             <Blocks className="h-3 w-3" />
             Visual
+          </button>
+          <button
+            id="editor-mode-assembly"
+            type="button"
+            role="tab"
+            aria-selected={editorMode === 'assembly'}
+            onClick={() => setEditorMode('assembly')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition ${
+              editorMode === 'assembly'
+                ? 'bg-coral text-white shadow-xs'
+                : 'text-charcoal/65 hover:bg-pastel-soft hover:text-charcoal'
+            }`}
+          >
+            <GitBranch className="h-3 w-3" />
+            Ensamble
           </button>
           <button
             id="editor-mode-code"
@@ -217,13 +238,24 @@ export function PatternEditorPanel({
         )}
       </div>
 
-      {/* Editor body: Visual builder or synchronized code editor */}
+      {/* Editor body: Visual builder, Assembly connections, or synchronized code editor */}
       {editorMode === 'visual' ? (
         <div className="flex min-h-[260px] flex-1 overflow-hidden border-b border-pastel">
           <VisualPatternBuilder
             patternText={patternText}
             palette={palette}
             onPatternTextChange={onPatternTextChange}
+          />
+        </div>
+      ) : editorMode === 'assembly' ? (
+        <div className="flex min-h-[260px] flex-1 overflow-hidden border-b border-pastel">
+          <AssemblyConnectionsPanel
+            parsed={parsed}
+            patternText={patternText}
+            palette={palette}
+            onPatternTextChange={onPatternTextChange}
+            renderMode={renderMode}
+            onRenderModeChange={onRenderModeChange}
           />
         </div>
       ) : (

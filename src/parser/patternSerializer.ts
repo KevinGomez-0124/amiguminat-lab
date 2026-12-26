@@ -1,6 +1,8 @@
 import type {
   LoopMode,
   ParsedRound,
+  PieceConnection,
+  PieceShapeMode,
   StitchType,
   StitchUnit,
   YarnColor,
@@ -40,6 +42,8 @@ export interface VisualPiece {
   name: string;
   quantity: number;
   ribsCount: number;
+  shapeMode: PieceShapeMode;
+  connection: PieceConnection | null;
   baseColorName: string;
   baseColorHex: string;
   rounds: VisualRound[];
@@ -307,11 +311,31 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       name: piece.name,
       quantity: piece.quantity,
       ribsCount: piece.ribsCount,
+      shapeMode: piece.shapeMode ?? 'normal',
+      connection: piece.connection ? { ...piece.connection } : null,
       baseColorName: firstRound?.colorName ?? defaultColor.name,
       baseColorHex: firstRound?.colorHex ?? defaultColor.hex,
       rounds: groupedRounds,
     };
   });
+}
+
+export function formatConnectionDirective(conn: PieceConnection): string {
+  const parts: string[] = [conn.parentName ? conn.parentName.trim() : 'raíz'];
+  if (conn.parentName) {
+    parts.push(conn.zone);
+    parts.push(conn.joinType);
+    if (conn.heightRatio !== undefined) {
+      parts.push(`altura ${Math.round(conn.heightRatio * 100)}%`);
+    }
+    if (conn.insertDepth !== undefined) {
+      parts.push(`prof ${Math.round(conn.insertDepth * 100)}%`);
+    }
+    if (conn.angleDeg !== undefined && Math.round(conn.angleDeg) !== 0) {
+      parts.push(`ángulo ${Math.round(conn.angleDeg)}°`);
+    }
+  }
+  return `Conectar: ${parts.join(', ')}`;
 }
 
 export function serializeVisualModel(pieces: VisualPiece[]): string {
@@ -328,6 +352,14 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
 
     if (piece.ribsCount >= 4) {
       lines.push(`Gajos: ${piece.ribsCount}`);
+    }
+
+    if (piece.shapeMode && piece.shapeMode !== 'normal') {
+      lines.push(`Forma: ${piece.shapeMode}`);
+    }
+
+    if (piece.connection && piece.connection.explicit) {
+      lines.push(formatConnectionDirective(piece.connection));
     }
 
     let activeColorNorm = normalizeText(baseColor);

@@ -284,6 +284,8 @@ export function VisualPatternBuilder({
       name: tpl.name,
       quantity: tpl.quantity,
       ribsCount: tpl.ribs,
+      shapeMode: 'normal',
+      connection: null,
       baseColorName: foundColor.name,
       baseColorHex: foundColor.hex,
       rounds,

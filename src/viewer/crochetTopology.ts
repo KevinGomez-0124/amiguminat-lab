@@ -2,10 +2,12 @@ import type {
   LoopMode,
   ParsedPiece,
   ParsedRound,
+  PieceShapeMode,
   StitchBodyType,
   StitchStyle,
   StitchUnit,
 } from '../types/amigurumi';
+import { detectNeckTubeInfo } from '../engine/assemblyGraph';
 
 export interface StitchStyleParams {
   style: StitchStyle;
@@ -70,6 +72,7 @@ export interface SolvedPiece {
   minY: number;
   maxY: number;
   height: number;
+  torsoHeight: number;
   maxRadius: number;
   centroidX: number;
   centroidZ: number;
@@ -207,9 +210,11 @@ function computeVertexNormals(
 export function solveCrochetPiece(
   _piece: ParsedPiece,
   visibleRounds: ParsedRound[],
-  stitchStyle: StitchStyle = 'X'
+  stitchStyle: StitchStyle = 'X',
+  shapeModeOverride?: PieceShapeMode
 ): SolvedPiece {
   const params = STITCH_STYLE_PARAMS[stitchStyle] ?? STITCH_STYLE_PARAMS.X;
+  const shapeMode: PieceShapeMode = shapeModeOverride ?? _piece.shapeMode ?? 'normal';
 
   if (visibleRounds.length === 0) {
     return {
@@ -227,6 +232,7 @@ export function solveCrochetPiece(
       minY: 0,
       maxY: 0,
       height: 0,
+      torsoHeight: 0,
       maxRadius: 0,
       centroidX: 0,
       centroidZ: 0,
@@ -685,6 +691,71 @@ export function solveCrochetPiece(
     }
   }
 
+  // Real amigurumi shaping pass (pinched arm rims, flat cupped ears/leaves, oval snouts, flat spot discs)
+  if (shapeMode !== 'normal' && nodeCount > 0) {
+    let sMinY = Infinity;
+    let sMaxY = -Infinity;
+    let sSumX = 0;
+    let sSumZ = 0;
+    for (let i = 0; i < nodeCount; i += 1) {
+      const y = positions[i * 3 + 1];
+      if (y < sMinY) sMinY = y;
+      if (y > sMaxY) sMaxY = y;
+      sSumX += positions[i * 3];
+      sSumZ += positions[i * 3 + 2];
+    }
+    const sH = Math.max(1e-4, sMaxY - sMinY);
+    const sMidY = (sMinY + sMaxY) * 0.5;
+    const scx = sSumX / nodeCount;
+    const scz = sSumZ / nodeCount;
+
+    for (let i = 0; i < nodeCount; i += 1) {
+      const dx = positions[i * 3] - scx;
+      const dy = positions[i * 3 + 1] - sMidY;
+      const dz = positions[i * 3 + 2] - scz;
+      const yNorm = Math.max(0, Math.min(1, (positions[i * 3 + 1] - sMinY) / sH));
+
+      if (shapeMode === 'borde-aplanado') {
+        // Pinch the open shoulder rim (top half) flat so it sews snugly onto torso with zero boxy corner
+        if (yNorm > 0.45) {
+          const t = (yNorm - 0.45) / 0.55;
+          const ease = t * t * (3 - 2 * t);
+          positions[i * 3] = scx + dx * (1 - 0.68 * ease);
+          positions[i * 3 + 2] = scz + dz * (1 + 0.1 * ease);
+        }
+      } else if (shapeMode === 'plana') {
+        // Flatten double-layer ear/leaf petal with gentle forward scoop
+        const newX = dx * 1.16;
+        const scoop = Math.min(0.45, newX * newX * 0.13);
+        positions[i * 3] = scx + newX;
+        positions[i * 3 + 2] = scz + dz * 0.34 + scoop;
+      } else if (shapeMode === 'oval') {
+        // Plush oval snout (wider horizontally, rounded fullness so head never pokes through front)
+        const tipSoft = yNorm < 0.28 ? 0.94 + (yNorm / 0.28) * 0.06 : 1.0;
+        positions[i * 3] = scx + dx * 1.28 * tipSoft;
+        positions[i * 3 + 2] = scz + dz * 0.88;
+        positions[i * 3 + 1] = sMidY + dy * 0.88;
+      } else if (shapeMode === 'parche') {
+        // Handled in dedicated convex contact-lens pass below
+        break;
+      }
+    }
+
+    if (shapeMode === 'parche') {
+      let parcheMaxR = 0.2;
+      for (let i = 0; i < nodeCount; i += 1) {
+        const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
+        if (r > parcheMaxR) parcheMaxR = r;
+      }
+      for (let i = 0; i < nodeCount; i += 1) {
+        const r = Math.hypot(positions[i * 3] - scx, positions[i * 3 + 2] - scz);
+        const rn = r / parcheMaxR;
+        // Center (bottomCap) stays outermost at y = 0; rim curves back +0.08 to hug convex torso/head
+        positions[i * 3 + 1] = 0.08 * rn * rn;
+      }
+    }
+  }
+
   // Normalize vertical position so bottom sits cleanly at y = 0
   let minY = Infinity;
   let maxY = -Infinity;
@@ -699,6 +770,19 @@ export function solveCrochetPiece(
   }
   maxY -= minY;
   minY = 0;
+
+  const height = Math.max(0, maxY - minY);
+  let torsoHeight = height;
+  const neckInfo = detectNeckTubeInfo(_piece);
+  if (neckInfo.hasNeckTube && neckInfo.neckStartRoundIndex > 0) {
+    const shoulderRingIdx = Math.min(rings.length - 1, neckInfo.neckStartRoundIndex - 1);
+    const shoulderRing = rings[shoulderRingIdx];
+    let sumY = 0;
+    for (let j = 0; j < shoulderRing.count; j += 1) {
+      sumY += positions[(shoulderRing.nodeStart + j) * 3 + 1];
+    }
+    torsoHeight = sumY / shoulderRing.count;
+  }
 
   // Compute centroid and max radius around centroid
   let sumX = 0;
@@ -759,7 +843,8 @@ export function solveCrochetPiece(
     nodeLoopMode,
     minY,
     maxY,
-    height: Math.max(0, maxY - minY),
+    height,
+    torsoHeight,
     maxRadius,
     centroidX,
     centroidZ,

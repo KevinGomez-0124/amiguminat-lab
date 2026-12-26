@@ -17,9 +17,33 @@ export type StitchShaping = 'normal' | 'inc' | 'dec' | 'chain' | 'ring' | 'bobbl
 
 export type StitchStyle = 'X' | 'V';
 
-export type RenderMode = 'fabric' | 'topology';
+export type RenderMode = 'fabric' | 'connections' | 'topology';
 
 export type LoopMode = 'BOTH' | 'BLO' | 'FLO';
+
+export type PieceShapeMode = 'normal' | 'borde-aplanado' | 'plana' | 'oval' | 'parche';
+
+export type JoinType = 'incrustado' | 'cosido' | 'aplanado' | 'continuo' | 'parche';
+
+export type AttachZone =
+  | 'arriba'
+  | 'abajo'
+  | 'lados'
+  | 'superior-lados'
+  | 'frente'
+  | 'frente-izq'
+  | 'frente-der'
+  | 'atras';
+
+export interface PieceConnection {
+  parentName: string | null;
+  zone: AttachZone;
+  joinType: JoinType;
+  heightRatio?: number;
+  insertDepth?: number;
+  angleDeg?: number;
+  explicit: boolean;
+}
 
 export interface YarnColor {
   id: string;
@@ -67,6 +91,8 @@ export interface ParsedPiece {
   displayName: string;
   quantity: number;
   ribsCount: number;
+  shapeMode: PieceShapeMode;
+  connection: PieceConnection | null;
   headerLine: number;
   rounds: ParsedRound[];
   totalStitchesPerUnit: number;

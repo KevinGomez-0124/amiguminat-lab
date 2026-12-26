@@ -1,9 +1,13 @@
 import type {
+  AttachZone,
+  JoinType,
   LineStatus,
   LoopMode,
   ParsedPattern,
   ParsedPiece,
   ParsedRound,
+  PieceConnection,
+  PieceShapeMode,
   StitchBodyType,
   StitchShaping,
   StitchType,
@@ -203,6 +207,114 @@ function matchRibsDirective(line: string): number | null {
     }
   }
   return null;
+}
+
+function matchShapeDirective(line: string): PieceShapeMode | null {
+  const m = line.trim().match(/^forma\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]).replace(/\s+/g, '-');
+  if (val === 'normal' || val === '3d' || val === 'redonda') return 'normal';
+  if (val === 'borde-aplanado' || val === 'borde-plano' || val === 'hombro-aplanado') {
+    return 'borde-aplanado';
+  }
+  if (val === 'plana' || val === 'aplanada' || val === 'hoja' || val === 'oreja') {
+    return 'plana';
+  }
+  if (val === 'oval' || val === 'ovalada' || val === 'hocico') return 'oval';
+  if (val === 'parche' || val === 'disco' || val === 'mancha') return 'parche';
+  return null;
+}
+
+function matchConnectDirective(line: string): PieceConnection | null {
+  const m = line.trim().match(/^(?:conectar|unir\s+a|coser\s+a)\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+
+  const parts = m[1]
+    .split(/[,|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const rawParent = parts[0];
+  const parentNorm = normalizeText(rawParent);
+  const parentName = /^(?:raiz|base|ninguna|ninguno|suelta|libre|null|-)$/.test(parentNorm)
+    ? null
+    : rawParent;
+
+  let zone: AttachZone = 'arriba';
+  let joinType: JoinType = 'cosido';
+  let heightRatio: number | undefined;
+  let insertDepth: number | undefined;
+  let angleDeg: number | undefined;
+
+  for (let i = 1; i < parts.length; i += 1) {
+    const token = normalizeText(parts[i]);
+
+    // Numeric attributes: altura 76%, prof 78%, incrustación 78%, ángulo 36°
+    const heightMatch = token.match(/^(?:altura|alt|y)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*%?$/);
+    if (heightMatch) {
+      const v = Number(heightMatch[1]);
+      heightRatio = Math.max(0, Math.min(1.2, v > 1.2 ? v / 100 : v));
+      continue;
+    }
+
+    const depthMatch = token.match(
+      /^(?:prof(?:undidad)?|incrustacion|insercion|solape)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*%?$/
+    );
+    if (depthMatch) {
+      const v = Number(depthMatch[1]);
+      insertDepth = Math.max(0, Math.min(1.0, v > 1.0 ? v / 100 : v));
+      continue;
+    }
+
+    const angleMatch = token.match(/^(?:angulo|ang|inclinacion)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*°?$/);
+    if (angleMatch) {
+      angleDeg = Math.max(-120, Math.min(120, Number(angleMatch[1])));
+      continue;
+    }
+
+    // Zones
+    if (/^(?:superior[-\s]?lados|arriba[-\s]?lados|coronilla)$/.test(token)) {
+      zone = 'superior-lados';
+    } else if (/^(?:frente[-\s]?izq(?:uierd[ao])?|izq(?:uierd[ao])?)$/.test(token)) {
+      zone = 'frente-izq';
+    } else if (/^(?:frente[-\s]?der(?:ech[ao])?|der(?:ech[ao])?)$/.test(token)) {
+      zone = 'frente-der';
+    } else if (/^(?:arriba|tope|cima|superior)$/.test(token)) {
+      zone = 'arriba';
+    } else if (/^(?:abajo|base|inferior)$/.test(token)) {
+      zone = 'abajo';
+    } else if (/^(?:lados|costados|lateral(?:es)?)$/.test(token)) {
+      zone = 'lados';
+    } else if (/^(?:frente|adelante|frontal|pecho|cara)$/.test(token)) {
+      zone = 'frente';
+    } else if (/^(?:atras|espalda|trasera|posterior)$/.test(token)) {
+      zone = 'atras';
+    }
+
+    // Join types
+    if (/^(?:incrustad[ao]|embutid[ao]|cuello)$/.test(token)) {
+      joinType = 'incrustado';
+    } else if (/^(?:cosid[ao]|pegad[ao])$/.test(token)) {
+      joinType = 'cosido';
+    } else if (/^(?:aplanad[ao]|borde[-\s]?aplanado)$/.test(token)) {
+      joinType = 'aplanado';
+    } else if (/^(?:continu[ao]|integrado|sin[-\s]?costura)$/.test(token)) {
+      joinType = 'continuo';
+    } else if (/^(?:parche|superficie|aplique)$/.test(token)) {
+      joinType = 'parche';
+    }
+  }
+
+  return {
+    parentName,
+    zone,
+    joinType,
+    heightRatio,
+    insertDepth,
+    angleDeg,
+    explicit: true,
+  };
 }
 
 function matchProseRibsHint(line: string): number | null {
@@ -1017,6 +1129,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     emojiColorHint: string | null;
     explicitColor: { name: string; hex: string } | null;
     ribsCount: number;
+    shapeMode: PieceShapeMode;
+    connection: PieceConnection | null;
     hasExplicitDirective: boolean;
   }
   let pendingPieceHeader: PendingPieceHeader | null = null;
@@ -1028,7 +1142,9 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     lineNumber: number,
     emojiColorHint: string | null = null,
     explicitColor: { name: string; hex: string } | null = null,
-    ribsCount = 0
+    ribsCount = 0,
+    shapeMode: PieceShapeMode = 'normal',
+    connection: PieceConnection | null = null
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -1040,6 +1156,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       displayName,
       quantity,
       ribsCount,
+      shapeMode,
+      connection,
       headerLine: lineNumber,
       rounds: [],
       totalStitchesPerUnit: 0,
@@ -1070,7 +1188,9 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         p.lineNumber,
         p.emojiColorHint,
         p.explicitColor,
-        p.ribsCount
+        p.ribsCount,
+        p.shapeMode,
+        p.connection
       );
     } else if (lineStatuses[p.lineStatusIndex]) {
       lineStatuses[p.lineStatusIndex].kind = 'comment';
@@ -1306,6 +1426,52 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    const shapeVal = matchShapeDirective(trimmed);
+    if (shapeVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.shapeMode = shapeVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.shapeMode = shapeVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Forma: ${shapeVal}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const connVal = matchConnectDirective(trimmed);
+    if (connVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.connection = connVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.connection = connVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: connVal.parentName
+          ? `Conectar → ${connVal.parentName} (${connVal.joinType})`
+          : 'Pieza raíz',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     if (matchAbbreviationLine(trimmed)) {
       lineStatuses.push({
         lineNumber,
@@ -1423,6 +1589,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         emojiColorHint,
         explicitColor: null,
         ribsCount: 0,
+        shapeMode: 'normal',
+        connection: null,
         hasExplicitDirective: false,
       };
       lineStatuses.push({

@@ -214,6 +214,18 @@ PATAS (×2)         # También acepta x2 o BRAZOS x2`}
 
               <section>
                 <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
+                  Conexiones y forma 3D (Ensamble)
+                </h3>
+                <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">
+{`Forma: borde-aplanado   # normal | borde-aplanado | plana | oval | parche
+Conectar: CUERPO, arriba, incrustado, prof 78%
+Conectar: CUERPO, lados, aplanado, altura 76%, prof 24%, ángulo 36°
+Conectar: CABEZA, frente-izq, parche, altura 78%`}
+                </pre>
+              </section>
+
+              <section>
+                <h3 className="mb-1.5 font-display text-sm font-semibold text-coral-dark">
                   Cambios de color y hebra parcial
                 </h3>
                 <pre className="rounded-xl bg-pastel-soft p-3 font-mono text-xs leading-relaxed text-charcoal">

@@ -10,8 +10,8 @@ export interface PatternPreset {
 }
 
 export const DEFAULT_YARN_PALETTE: YarnColor[] = [
-  { id: 'amarillo', name: 'Amarillo', hex: '#F5C842' },
-  { id: 'cafe', name: 'Café', hex: '#7B4B2A' },
+  { id: 'amarillo', name: 'Amarillo', hex: '#F9CE3B' },
+  { id: 'cafe', name: 'Café', hex: '#724326' },
   { id: 'blanco', name: 'Blanco', hex: '#F9F4EC' },
   { id: 'rosa-coral', name: 'Rosa Coral', hex: '#F68C84' },
   { id: 'naranja', name: 'Naranja', hex: '#F2934A' },
@@ -19,30 +19,7 @@ export const DEFAULT_YARN_PALETTE: YarnColor[] = [
   { id: 'negro', name: 'Negro', hex: '#2B2B2B' },
 ];
 
-export const DEFAULT_GIRAFFE_PATTERN = `# Jirafita Amigurumi — Patrón base AMIGUMINAT
-
-CABEZA
-Color: amarillo
-1v: am de 6pb (6)
-2v: 6aum (12)
-3v: (1pb, 1aum)×6 (18)
-4v: (2pb, 1aum)×6 (24)
-5v: (3pb, 1aum)×6 (30)
-6v: (4pb, 1aum)×6 (36)
-7v-11v: 36pb (36)
-12v: (4pb, 1dism)×6 (30)
-13v: (3pb, 1dism)×6 (24)
-14v: (2pb, 1dism)×6 (18)
-15v: (1pb, 1dism)×6 (12)
-16v: 6dism (6)
-
-HOCICO
-Color: blanco
-1v: am de 6pb (6)
-2v: 6aum (12)
-3v: (1pb, 1aum)×6 (18)
-4v: BLO 18pb (18)
-5v-6v: 18pb (18)
+export const DEFAULT_GIRAFFE_PATTERN = `# Jirafita AMIGUMINAT — Proporciones reales con cuello incrustado y uniones
 
 CUERPO
 Color: amarillo
@@ -51,51 +28,102 @@ Color: amarillo
 3v: (1pb, 1aum)×6 (18)
 4v: (2pb, 1aum)×6 (24)
 5v: (3pb, 1aum)×6 (30)
-6v-9v: 30pb (30)
-10v: (3pb, 1dism)×6 (24)
-11v-12v: 24pb (24)
-13v: (2pb, 1dism)×6 (18)
-14v: 18pb (18)
+6v: (4pb, 1aum)×6 (36)
+7v-9v: 36pb (36)
+10v: (4pb, 1dism)×6 (30)
+11v-12v: 30pb (30)
+13v: (3pb, 1dism)×6 (24)
+14v: (2pb, 1dism)×6 (18)
 15v: (1pb, 1dism)×6 (12)
-Cambio de color (café)
-16v: 12pb (12)
-Cambio de color (amarillo)
-17v-21v: 12pb (12)
+# Cuello estructural largo para incrustar dentro de la cabeza
+16v-20v: 12pb (12)
+
+CABEZA
+Color: amarillo
+Conectar: CUERPO, arriba, incrustado, prof 78%
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: (4pb, 1aum)×6 (36)
+7v: (5pb, 1aum)×6 (42)
+8v-12v: 42pb (42)
+13v: (5pb, 1dism)×6 (36)
+14v: (4pb, 1dism)×6 (30)
+15v: (3pb, 1dism)×6 (24)
+16v: (2pb, 1dism)×6 (18)
+17v: (1pb, 1dism)×6 (12)
+18v: 6dism (6)
+
+HOCICO
+Color: blanco
+Forma: oval
+Conectar: CABEZA, frente, cosido, altura 32%, prof 16%
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: BLO 18pb (18)
+5v: 18pb (18)
 
 PATAS (×2)
 Color: café
+Conectar: CUERPO, abajo, continuo, prof 36%, ángulo 3°
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: BLO 18pb (18)
+5v: 18pb (18)
+Cambio de color (amarillo)
+6v-9v: 18pb (18)
+
+BRAZOS (×2)
+Color: café
+Forma: borde-aplanado
+Conectar: CUERPO, lados, aplanado, altura 76%, prof 24%, ángulo 36°
 1v: am de 6pb (6)
 2v: 6aum (12)
 3v: BLO 12pb (12)
 4v: 12pb (12)
 Cambio de color (amarillo)
-5v-10v: 12pb (12)
-
-BRAZOS (×2)
-Color: café
-1v: am de 6pb (6)
-2v: (1pb, 1aum)×3 (9)
-3v: 9pb (9)
-Cambio de color (amarillo)
-4v-9v: 9pb (9)
+5v-8v: 12pb (12)
 
 OREJAS (×2)
 Color: amarillo
+Forma: plana
+Conectar: CABEZA, lados, aplanado, altura 77%, prof 20%, ángulo 24°
 1v: am de 6pb (6)
 2v: (1pb, 1aum)×3 (9)
 3v: (2pb, 1aum)×3 (12)
-4v-5v: 12pb (12)
-6v: (2pb, 1dism)×3 (9)
-7v: (1pb, 1dism)×3 (6)
+4v: (3pb, 1aum)×3 (15)
+5v-6v: 15pb (15)
+7v: (3pb, 1dism)×3 (12)
+8v: (2pb, 1dism)×3 (9)
+9v: (1pb, 1dism)×3 (6)
 
 CUERNITOS (×2)
 Color: café
+Conectar: CABEZA, superior-lados, cosido, altura 94%, prof 24%, ángulo 12°
 1v: am de 6pb (6)
 2v: (1pb, 1aum)×3 (9)
-3v: 9pb (9)
-4v: (1pb, 1dism)×3 (6)
+3v: (2pb, 1aum)×3 (12)
+4v: 12pb (12)
+5v: (2pb, 1dism)×3 (9)
 Cambio de color (amarillo)
-5v-6v: 6pb (6)`;
+6v-7v: 9pb (9)
+
+MANCHAS PECHO (×3)
+Color: café
+Forma: parche
+Conectar: CUERPO, frente-der, parche, altura 56%
+1v: am de 6pb (6)
+2v: 6aum (12)
+
+MANCHAS CABEZA (×3)
+Color: café
+Forma: parche
+Conectar: CABEZA, frente-izq, parche, altura 78%
+1v: am de 8pb (8)`;
 
 export const SPHERE_TEST_PATTERN = `# Bolita perfecta — Prueba de precisión topológica
 

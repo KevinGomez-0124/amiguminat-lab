@@ -185,4 +185,53 @@ Gajos: 6
     expect(maxR - minR).toBeGreaterThan(0.14);
     expect(ribbed.height).toBeLessThan(smooth.height);
   });
+
+  it('aplica deformaciones reales (plana, parche, borde-aplanado) y calcula torsoHeight con cuello', () => {
+    const sampleArm = `BRAZO
+Forma: borde-aplanado
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v-6v: 12pb (12)`;
+    const armParsed = parseCrochetPattern(sampleArm, DEFAULT_YARN_PALETTE).pieces[0];
+    const armFlat = solveCrochetPiece(armParsed, armParsed.rounds, 'X', 'borde-aplanado');
+    const armNorm = solveCrochetPiece(armParsed, armParsed.rounds, 'X', 'normal');
+    // Top rim X span should be pinched narrower than normal
+    const rimSpanX = (s: ReturnType<typeof solveCrochetPiece>) => {
+      const r = s.rings[s.rings.length - 1];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let j = 0; j < r.count; j += 1) {
+        const x = s.positions[(r.nodeStart + j) * 3];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+      return maxX - minX;
+    };
+    expect(rimSpanX(armFlat)).toBeLessThan(rimSpanX(armNorm) * 0.6);
+
+    const sampleSpot = `MANCHA
+Forma: parche
+1v: am de 6pb (6)
+2v: 6aum (12)`;
+    const spotParsed = parseCrochetPattern(sampleSpot, DEFAULT_YARN_PALETTE).pieces[0];
+    const spotFlat = solveCrochetPiece(spotParsed, spotParsed.rounds, 'X', 'parche');
+    const spotNorm = solveCrochetPiece(spotParsed, spotParsed.rounds, 'X', 'normal');
+    // Convex contact-lens curve: center bottomCap stays at y = 0 while rim curves back gently (~0.08)
+    expect(spotFlat.positions[1]).toBe(0);
+    expect(spotFlat.height).toBeGreaterThan(0.05);
+    expect(spotFlat.height).toBeLessThan(spotNorm.height * 0.65);
+
+    const bodyWithNeck = `CUERPO
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-7v: 24pb (24)
+8v: (2pb, 1dism)×6 (18)
+9v: (1pb, 1dism)×6 (12)
+10v-14v: 12pb (12)`;
+    const bodyParsed = parseCrochetPattern(bodyWithNeck, DEFAULT_YARN_PALETTE).pieces[0];
+    const solvedBody = solveCrochetPiece(bodyParsed, bodyParsed.rounds, 'X');
+    expect(solvedBody.torsoHeight).toBeLessThan(solvedBody.height * 0.8);
+  });
 });

@@ -16,7 +16,7 @@ describe('costEngine', () => {
     const medium = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, hookPreset: '3.0mm' });
     const chenille = calculateCostBreakdown(giraffe, { ...DEFAULT_COST_CONFIG, hookPreset: '4.0mm' });
 
-    const expectedMedium = 1488 * HOOK_PRESETS['3.0mm'].gramsPerStitch * 1.1;
+    const expectedMedium = 1890 * HOOK_PRESETS['3.0mm'].gramsPerStitch * 1.1;
     expect(medium.totalGramsWithWaste).toBeCloseTo(expectedMedium, 4);
     expect(medium.totalSkeinsToBuy).toBe(3); // Amarillo <100g, Café <100g, Blanco <100g
 
@@ -51,7 +51,7 @@ describe('costEngine', () => {
     const text = buildWhatsAppSummary(giraffe, breakdown, DEFAULT_COST_CONFIG);
 
     expect(text).toContain('AMIGUMINAT LAB');
-    expect(text).toContain('1.488 pts');
+    expect(text).toContain('1.890 pts');
     expect(text).toContain('Amarillo');
     expect(text).toContain('Café');
     expect(text).toContain('Blanco');

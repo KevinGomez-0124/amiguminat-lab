@@ -5,10 +5,14 @@ import type {
   ParsedPattern,
   ParsedPiece,
   ParsedRound,
+  PieceShapeMode,
   RenderMode,
   StitchStyle,
 } from '../types/amigurumi';
-import { normalizeText } from '../parser/crochetParser';
+import {
+  resolveAssemblyGraph,
+  type ResolvedPieceConnection,
+} from '../engine/assemblyGraph';
 import { getCrochetTextureAtlas, type CrochetTextureAtlas } from './crochetTexture';
 import { solveCrochetPiece, type RingSliceInfo, type SolvedPiece } from './crochetTopology';
 
@@ -20,34 +24,6 @@ export interface SceneUpdateOptions {
   renderMode: RenderMode;
   hookPreset: HookPresetId;
   reframe?: boolean;
-}
-
-type PieceRole =
-  | 'body'
-  | 'head'
-  | 'leg'
-  | 'arm'
-  | 'snout'
-  | 'ear'
-  | 'horn'
-  | 'tail'
-  | 'stem'
-  | 'leaf'
-  | 'other';
-
-function detectPieceRole(pieceName: string): PieceRole {
-  const norm = normalizeText(pieceName);
-  if (/(cuerpo|torso|panza|barriga|calabaza)/.test(norm)) return 'body';
-  if (/(cabeza|craneo)/.test(norm)) return 'head';
-  if (/(pata|pierna|pie)/.test(norm)) return 'leg';
-  if (/(brazo|ala|mano)/.test(norm)) return 'arm';
-  if (/(hocico|nariz|trompa|pico)/.test(norm)) return 'snout';
-  if (/oreja/.test(norm)) return 'ear';
-  if (/(cuern|osicono|antena)/.test(norm)) return 'horn';
-  if (/(cola|rabito|rabo)/.test(norm)) return 'tail';
-  if (/(tallo|cabito|pedunculo|ramita|palito)/.test(norm)) return 'stem';
-  if (/(hoja|hojita)/.test(norm)) return 'leaf';
-  return 'other';
 }
 
 function wrapFloat(value: number, period: number): number {
@@ -111,12 +87,16 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
 
   const color = new THREE.Color();
   const botL = new THREE.Vector3();
+  const botM = new THREE.Vector3();
   const botR = new THREE.Vector3();
   const topL = new THREE.Vector3();
+  const topM = new THREE.Vector3();
   const topR = new THREE.Vector3();
   const botLN = new THREE.Vector3();
+  const botMN = new THREE.Vector3();
   const botRN = new THREE.Vector3();
   const topLN = new THREE.Vector3();
+  const topMN = new THREE.Vector3();
   const topRN = new THREE.Vector3();
   const tmpP = new THREE.Vector3();
   const tmpN = new THREE.Vector3();
@@ -140,7 +120,7 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
     return vIdx;
   };
 
-  // Bottom magic ring cap fan (each wedge uses the exact color of its ring-0 stitch)
+  // Bottom magic ring cap fan (watertight 2-triangle wedge hitting integer vertex j)
   if (solved.hasBottomCap && solved.bottomCapNode >= 0 && solved.rings.length > 0) {
     const r0 = solved.rings[0];
     const centerP = new THREE.Vector3(
@@ -160,19 +140,25 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       sampleRing(solved, r0, j - 0.5, tmpP, tmpN);
       const p1 = tmpP.clone();
       const n1 = tmpN.clone().lerp(centerN, 0.55).normalize();
+      sampleRing(solved, r0, j, tmpP, tmpN);
+      const pM = tmpP.clone();
+      const nM = tmpN.clone().lerp(centerN, 0.55).normalize();
       sampleRing(solved, r0, j + 0.5, tmpP, tmpN);
       const p2 = tmpP.clone();
       const n2 = tmpN.clone().lerp(centerN, 0.55).normalize();
 
       const [cu, cv] = mapAtlasUV(0, 0.5, 0.15);
       const [u1, v1] = mapAtlasUV(0, 0.1, 0.85);
+      const [uM, vM] = mapAtlasUV(0, 0.5, 0.85);
       const [u2, v2] = mapAtlasUV(0, 0.9, 0.85);
 
       const ic = pushVertex(centerP, centerN, cu, cv, color);
       const i1 = pushVertex(p1, n1, u1, v1, color);
+      const iM = pushVertex(pM, nM, uM, vM, color);
       const i2 = pushVertex(p2, n2, u2, v2, color);
       // Downward-facing normal (-Y outward)
-      idxArr.push(ic, i1, i2);
+      idxArr.push(ic, i1, iM);
+      idxArr.push(ic, iM, i2);
     }
   }
 
@@ -198,8 +184,10 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       const t1 = j + 0.5;
 
       sampleRing(solved, prevRing, b0, botL, botLN);
+      sampleRing(solved, prevRing, (b0 + b1) * 0.5, botM, botMN);
       sampleRing(solved, prevRing, b1, botR, botRN);
       sampleRing(solved, ring, t0, topL, topLN);
+      sampleRing(solved, ring, (t0 + t1) * 0.5, topM, topMN);
       sampleRing(solved, ring, t1, topR, topRN);
 
       // Subtle sculpted puff in stitch cell center (zero cracks along shared edges)
@@ -224,12 +212,16 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
         for (let iu = 0; iu <= 2; iu += 1) {
           const uFrac = iu * 0.5;
 
-          bP.lerpVectors(botL, botR, uFrac);
-          tP.lerpVectors(topL, topR, uFrac);
+          const srcBP = iu === 0 ? botL : iu === 1 ? botM : botR;
+          const srcTP = iu === 0 ? topL : iu === 1 ? topM : topR;
+          bP.copy(srcBP);
+          tP.copy(srcTP);
           tmpP.lerpVectors(bP, tP, vFrac);
 
-          bN.lerpVectors(botLN, botRN, uFrac);
-          tN.lerpVectors(topLN, topRN, uFrac);
+          const srcBN = iu === 0 ? botLN : iu === 1 ? botMN : botRN;
+          const srcTN = iu === 0 ? topLN : iu === 1 ? topMN : topRN;
+          bN.copy(srcBN);
+          tN.copy(srcTN);
           tmpN.lerpVectors(bN, tN, vFrac).normalize();
 
           let lift = 0;
@@ -265,7 +257,7 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
     }
   }
 
-  // Optional closed top cap fan when piece finishes decreasing cleanly
+  // Optional closed top cap fan (watertight 2-triangle wedge hitting integer vertex j)
   if (solved.hasTopCap && solved.topCapNode >= 0 && solved.rings.length > 0) {
     const lastRing = solved.rings[solved.rings.length - 1];
     const topP = new THREE.Vector3(
@@ -285,19 +277,25 @@ function buildPieceFabricGeometry(solved: SolvedPiece): THREE.BufferGeometry {
       sampleRing(solved, lastRing, j - 0.5, tmpP, tmpN);
       const p1 = tmpP.clone();
       const n1 = tmpN.clone().lerp(topN, 0.55).normalize();
+      sampleRing(solved, lastRing, j, tmpP, tmpN);
+      const pM = tmpP.clone();
+      const nM = tmpN.clone().lerp(topN, 0.55).normalize();
       sampleRing(solved, lastRing, j + 0.5, tmpP, tmpN);
       const p2 = tmpP.clone();
       const n2 = tmpN.clone().lerp(topN, 0.55).normalize();
 
       const [cu, cv] = mapAtlasUV(0, 0.5, 0.85);
       const [u1, v1] = mapAtlasUV(0, 0.1, 0.15);
+      const [uM, vM] = mapAtlasUV(0, 0.5, 0.15);
       const [u2, v2] = mapAtlasUV(0, 0.9, 0.15);
 
       const ic = pushVertex(topP, topN, cu, cv, color);
       const i1 = pushVertex(p1, n1, u1, v1, color);
+      const iM = pushVertex(pM, nM, uM, vM, color);
       const i2 = pushVertex(p2, n2, u2, v2, color);
       // Upward-facing normal (+Y outward)
-      idxArr.push(ic, i2, i1);
+      idxArr.push(ic, iM, i1);
+      idxArr.push(ic, i2, iM);
     }
   }
 
@@ -385,20 +383,21 @@ function buildTopologyOverlay(
 
 function getHookMaterialTuning(hookPreset: HookPresetId) {
   if (hookPreset === '2.5mm') {
-    return { sheen: 0.25, sheenRoughness: 0.85, normalScale: 1.05 };
+    return { sheen: 0.22, sheenRoughness: 0.86, normalScale: 0.65 };
   }
   if (hookPreset === '4.0mm') {
-    return { sheen: 0.88, sheenRoughness: 0.52, normalScale: 1.45 };
+    return { sheen: 0.72, sheenRoughness: 0.56, normalScale: 0.96 };
   }
-  return { sheen: 0.48, sheenRoughness: 0.72, normalScale: 1.25 };
+  return { sheen: 0.36, sheenRoughness: 0.78, normalScale: 0.78 };
 }
 
 function makePieceCacheKey(
   piece: ParsedPiece,
   visibleCount: number,
-  stitchStyle: StitchStyle
+  stitchStyle: StitchStyle,
+  shapeMode: PieceShapeMode
 ): string {
-  let sig = `${piece.id}|${piece.ribsCount}|${visibleCount}|${stitchStyle}`;
+  let sig = `${piece.id}|${piece.ribsCount}|${shapeMode}|${visibleCount}|${stitchStyle}`;
   for (let i = 0; i < visibleCount; i += 1) {
     const r = piece.rounds[i];
     sig += `|${r.roundNumber}:${r.producedCount}:${r.consumedCount}:${r.loopMode}:${r.colorHex}`;
@@ -425,12 +424,21 @@ export class CrochetScene3D {
   private contentGroup: THREE.Group;
   private shadowDisk: THREE.Mesh;
   private fabricMaterial: THREE.MeshPhysicalMaterial;
+  private xrayMaterial: THREE.MeshStandardMaterial;
   private ghostMaterial: THREE.MeshStandardMaterial;
   private topoLineMaterial: THREE.LineBasicMaterial;
   private topoNodeGeometry: THREE.BufferGeometry;
   private topoNodeMaterial: THREE.MeshBasicMaterial;
   private eyeMaterial: THREE.MeshStandardMaterial;
+  private eyeWhiteMaterial: THREE.MeshBasicMaterial;
+  private eyeLashMaterial: THREE.MeshBasicMaterial;
+  private nostrilMaterial: THREE.MeshBasicMaterial;
   private catchlightMaterial: THREE.MeshBasicMaterial;
+  private connAnchorGeo: THREE.BufferGeometry;
+  private connParentMat: THREE.MeshBasicMaterial;
+  private connChildMat: THREE.MeshBasicMaterial;
+  private connLineMat: THREE.LineBasicMaterial;
+  private connAxisMat: THREE.MeshBasicMaterial;
   private atlas: CrochetTextureAtlas;
   private currentStyle: StitchStyle = 'X';
   private solveCache = new Map<string, SolvedPiece>();
@@ -459,7 +467,7 @@ export class CrochetScene3D {
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.06;
     this.container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -470,19 +478,19 @@ export class CrochetScene3D {
     this.controls.maxPolarAngle = Math.PI * 0.62;
     this.controls.target.set(0, 3.5, 0);
 
-    // Warm artisanal studio lighting highlighting woven stitch normal relief
-    const hemiLight = new THREE.HemisphereLight(0xfffaf4, 0xf2d5cc, 1.05);
+    // Bright warm artisanal studio lighting so cotton yarn reads plump and clean
+    const hemiLight = new THREE.HemisphereLight(0xfffcf8, 0xf6dfd7, 1.45);
     this.scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff8ed, 1.45);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.3);
     keyLight.position.set(9, 15, 13);
     this.scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xffe9e2, 0.65);
+    const fillLight = new THREE.DirectionalLight(0xfff0ea, 0.72);
     fillLight.position.set(-10, 5, 8);
     this.scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfff0dc, 0.7);
+    const rimLight = new THREE.DirectionalLight(0xfff3e2, 0.62);
     rimLight.position.set(-6, 10, -14);
     this.scene.add(rimLight);
 
@@ -509,13 +517,23 @@ export class CrochetScene3D {
       vertexColors: true,
       map: this.atlas.albedoMap,
       normalMap: this.atlas.normalMap,
-      normalScale: new THREE.Vector2(1.25, 1.25),
+      normalScale: new THREE.Vector2(0.78, 0.78),
       roughnessMap: this.atlas.roughnessMap,
       roughness: 1.0,
       metalness: 0.0,
-      sheen: 0.48,
-      sheenColor: new THREE.Color('#FFF7F2'),
-      sheenRoughness: 0.72,
+      sheen: 0.36,
+      sheenColor: new THREE.Color('#FFF9F5'),
+      sheenRoughness: 0.78,
+      side: THREE.DoubleSide,
+    });
+
+    this.xrayMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.85,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
 
@@ -538,12 +556,26 @@ export class CrochetScene3D {
     this.topoNodeMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     this.eyeMaterial = new THREE.MeshStandardMaterial({
-      color: 0x161616,
-      roughness: 0.1,
-      metalness: 0.18,
+      color: 0x121212,
+      roughness: 0.08,
+      metalness: 0.22,
     });
 
+    this.eyeWhiteMaterial = new THREE.MeshBasicMaterial({ color: 0xfffdfb });
+    this.eyeLashMaterial = new THREE.MeshBasicMaterial({ color: 0x261d17 });
+    this.nostrilMaterial = new THREE.MeshBasicMaterial({ color: 0xe3a830 });
     this.catchlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    this.connAnchorGeo = new THREE.SphereGeometry(0.18, 12, 10);
+    this.connParentMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false });
+    this.connChildMat = new THREE.MeshBasicMaterial({ color: 0xf68c84, depthTest: false });
+    this.connLineMat = new THREE.LineBasicMaterial({ color: 0xe55d55, depthTest: false });
+    this.connAxisMat = new THREE.MeshBasicMaterial({
+      color: 0xffd23f,
+      transparent: true,
+      opacity: 0.78,
+      depthTest: false,
+    });
 
     this.startLoop();
   }
@@ -561,16 +593,17 @@ export class CrochetScene3D {
   private getSolvedPiece(
     piece: ParsedPiece,
     visibleRounds: ParsedRound[],
-    stitchStyle: StitchStyle
+    stitchStyle: StitchStyle,
+    shapeMode: PieceShapeMode
   ): SolvedPiece {
-    const key = makePieceCacheKey(piece, visibleRounds.length, stitchStyle);
+    const key = makePieceCacheKey(piece, visibleRounds.length, stitchStyle, shapeMode);
     const cached = this.solveCache.get(key);
     if (cached) return cached;
 
     if (this.solveCache.size > 160) {
       this.solveCache.clear();
     }
-    const solved = solveCrochetPiece(piece, visibleRounds, stitchStyle);
+    const solved = solveCrochetPiece(piece, visibleRounds, stitchStyle, shapeMode);
     this.solveCache.set(key, solved);
     return solved;
   }
@@ -596,16 +629,27 @@ export class CrochetScene3D {
     for (const child of toRemove) {
       child.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
-          if (obj.geometry !== this.topoNodeGeometry) {
+          if (
+            obj.geometry !== this.topoNodeGeometry &&
+            obj.geometry !== this.connAnchorGeo
+          ) {
             obj.geometry.dispose();
           }
           if (
             obj.material !== this.fabricMaterial &&
+            obj.material !== this.xrayMaterial &&
             obj.material !== this.ghostMaterial &&
             obj.material !== this.topoLineMaterial &&
             obj.material !== this.topoNodeMaterial &&
             obj.material !== this.eyeMaterial &&
-            obj.material !== this.catchlightMaterial
+            obj.material !== this.eyeWhiteMaterial &&
+            obj.material !== this.eyeLashMaterial &&
+            obj.material !== this.nostrilMaterial &&
+            obj.material !== this.catchlightMaterial &&
+            obj.material !== this.connParentMat &&
+            obj.material !== this.connChildMat &&
+            obj.material !== this.connLineMat &&
+            obj.material !== this.connAxisMat
           ) {
             if (Array.isArray(obj.material)) {
               obj.material.forEach((m) => m.dispose());
@@ -627,10 +671,13 @@ export class CrochetScene3D {
     if (solved.rings.length === 0) return;
 
     const geo = buildPieceFabricGeometry(solved);
-    const mesh = new THREE.Mesh(
-      geo,
-      renderMode === 'fabric' ? this.fabricMaterial : this.ghostMaterial
-    );
+    const mat =
+      renderMode === 'fabric'
+        ? this.fabricMaterial
+        : renderMode === 'connections'
+          ? this.xrayMaterial
+          : this.ghostMaterial;
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.applyMatrix4(worldMatrix);
     this.contentGroup.add(mesh);
 
@@ -646,40 +693,107 @@ export class CrochetScene3D {
     }
   }
 
-  private findSurfaceEyeAnchor(
-    solvedHead: SolvedPiece,
-    side: -1 | 1,
-    targetY: number,
-    targetSpreadX: number
-  ): { pos: THREE.Vector3; norm: THREE.Vector3 } {
-    const targetX = solvedHead.centroidX + side * targetSpreadX;
-    let bestDist = Infinity;
-    let bestPos = new THREE.Vector3(targetX, targetY, solvedHead.maxRadius * 0.9);
-    let bestNorm = new THREE.Vector3(side * 0.35, 0.1, 0.93).normalize();
+  private addConnectionMarker(
+    parentAnchorWorld: THREE.Vector3,
+    childAnchorWorld: THREE.Vector3,
+    isEmbedded: boolean,
+    embeddedTopWorld?: THREE.Vector3
+  ) {
+    const pSphere = new THREE.Mesh(this.connAnchorGeo, this.connParentMat);
+    pSphere.position.copy(parentAnchorWorld);
+    pSphere.renderOrder = 20;
+    this.contentGroup.add(pSphere);
 
-    for (const ring of solvedHead.rings) {
-      for (let j = 0; j < ring.count; j += 1) {
-        const idx = ring.nodeStart + j;
-        const px = solvedHead.positions[idx * 3];
-        const py = solvedHead.positions[idx * 3 + 1];
-        const pz = solvedHead.positions[idx * 3 + 2];
-        if (pz < solvedHead.centroidZ) continue; // front hemisphere only
+    const cSphere = new THREE.Mesh(this.connAnchorGeo, this.connChildMat);
+    cSphere.scale.setScalar(0.82);
+    cSphere.position.copy(childAnchorWorld);
+    cSphere.renderOrder = 21;
+    this.contentGroup.add(cSphere);
 
-        const d = Math.hypot(px - targetX, (py - targetY) * 1.4);
-        if (d < bestDist) {
-          bestDist = d;
-          bestPos.set(px, py, pz);
-          bestNorm
-            .set(
-              solvedHead.normals[idx * 3],
-              solvedHead.normals[idx * 3 + 1],
-              solvedHead.normals[idx * 3 + 2]
-            )
-            .normalize();
-        }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      parentAnchorWorld,
+      childAnchorWorld,
+    ]);
+    const line = new THREE.LineSegments(lineGeo, this.connLineMat);
+    line.renderOrder = 19;
+    this.contentGroup.add(line);
+
+    if (isEmbedded && embeddedTopWorld) {
+      const axis = new THREE.Vector3().subVectors(embeddedTopWorld, parentAnchorWorld);
+      const len = axis.length();
+      if (len > 0.05) {
+        const cylGeo = new THREE.CylinderGeometry(0.11, 0.11, len, 10);
+        const rod = new THREE.Mesh(cylGeo, this.connAxisMat);
+        rod.position.copy(parentAnchorWorld).addScaledVector(axis, 0.5);
+        rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().normalize());
+        rod.renderOrder = 18;
+        this.contentGroup.add(rod);
       }
     }
-    return { pos: bestPos, norm: bestNorm };
+  }
+
+  private sampleParentSurface(
+    solved: SolvedPiece,
+    targetY: number,
+    azimuthRad: number
+  ): { pos: THREE.Vector3; norm: THREE.Vector3 } {
+    const tx = Math.sin(azimuthRad);
+    const tz = Math.cos(azimuthRad);
+
+    if (solved.rings.length === 0) {
+      return {
+        pos: new THREE.Vector3(tx * 1.2, targetY, tz * 1.2),
+        norm: new THREE.Vector3(tx, 0, tz).normalize(),
+      };
+    }
+
+    // Find ring closest to targetY
+    let bestRing = solved.rings[0];
+    let bestRingDist = Infinity;
+    for (const ring of solved.rings) {
+      let sumY = 0;
+      for (let j = 0; j < ring.count; j += 1) {
+        sumY += solved.positions[(ring.nodeStart + j) * 3 + 1];
+      }
+      const avgY = sumY / ring.count;
+      const d = Math.abs(avgY - targetY);
+      if (d < bestRingDist) {
+        bestRingDist = d;
+        bestRing = ring;
+      }
+    }
+
+    // Find closest vertex on ring by horizontal angle
+    let bestNode = bestRing.nodeStart;
+    let bestScore = -Infinity;
+    for (let j = 0; j < bestRing.count; j += 1) {
+      const idx = bestRing.nodeStart + j;
+      const dx = solved.positions[idx * 3] - solved.centroidX;
+      const dz = solved.positions[idx * 3 + 2] - solved.centroidZ;
+      const r = Math.hypot(dx, dz);
+      if (r < 1e-4) continue;
+      const dot = (dx * tx + dz * tz) / r;
+      if (dot > bestScore) {
+        bestScore = dot;
+        bestNode = idx;
+      }
+    }
+
+    const pos = new THREE.Vector3(
+      solved.positions[bestNode * 3],
+      solved.positions[bestNode * 3 + 1],
+      solved.positions[bestNode * 3 + 2]
+    );
+    const norm = new THREE.Vector3(
+      solved.normals[bestNode * 3],
+      solved.normals[bestNode * 3 + 1],
+      solved.normals[bestNode * 3 + 2]
+    );
+    if (norm.lengthSq() < 1e-5) {
+      norm.set(tx, 0, tz);
+    }
+    norm.normalize();
+    return { pos, norm };
   }
 
   private addSafetyEyes(
@@ -695,27 +809,84 @@ export class CrochetScene3D {
       return;
     }
 
-    const eyeRadius = Math.max(0.18, solvedHead.maxRadius * 0.135);
-    const eyeY = solvedHead.height * 0.54;
-    const eyeSpreadX = solvedHead.maxRadius * 0.42;
+    const eyeRadius = Math.max(0.24, solvedHead.maxRadius * 0.195);
+    const eyeY = solvedHead.height * 0.49;
+    const eyeSpreadX = solvedHead.maxRadius * 0.46;
 
-    const eyeGeo = new THREE.SphereGeometry(eyeRadius, 16, 14);
-    const catchGeo = new THREE.SphereGeometry(eyeRadius * 0.27, 8, 8);
+    const eyeGeo = new THREE.SphereGeometry(eyeRadius, 20, 16);
+    const catchBigGeo = new THREE.SphereGeometry(eyeRadius * 0.25, 10, 10);
+    const catchSmallGeo = new THREE.SphereGeometry(eyeRadius * 0.11, 8, 8);
+    const whiteArcGeo = new THREE.TorusGeometry(
+      eyeRadius * 0.99,
+      eyeRadius * 0.13,
+      8,
+      20,
+      Math.PI * 0.85
+    );
+    const lashGeo = new THREE.TorusGeometry(
+      eyeRadius * 1.05,
+      eyeRadius * 0.085,
+      8,
+      18,
+      Math.PI * 0.72
+    );
 
     const group = new THREE.Group();
     for (const side of [-1, 1] as const) {
-      const anchor = this.findSurfaceEyeAnchor(solvedHead, side, eyeY, eyeSpreadX);
+      const targetAz = Math.asin(Math.min(0.82, eyeSpreadX / Math.max(0.5, solvedHead.maxRadius)));
+      const anchor = this.sampleParentSurface(solvedHead, eyeY, side * targetAz);
+      const eyeGroup = new THREE.Group();
+      eyeGroup.position.copy(anchor.pos).addScaledVector(anchor.norm, eyeRadius * 0.26);
+      const q = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1),
+        anchor.norm
+      );
+      eyeGroup.quaternion.copy(q);
+
       const eye = new THREE.Mesh(eyeGeo, this.eyeMaterial);
-      eye.position.copy(anchor.pos).addScaledVector(anchor.norm, eyeRadius * 0.35);
+      eye.scale.set(1, 1.06, 0.84);
+      eyeGroup.add(eye);
 
-      const catchlight = new THREE.Mesh(catchGeo, this.catchlightMaterial);
-      catchlight.position.set(eyeRadius * 0.26 * side, eyeRadius * 0.34, eyeRadius * 0.84);
-      eye.add(catchlight);
+      // Subtle embroidered white lower-outer sclera crescent
+      const whiteArc = new THREE.Mesh(whiteArcGeo, this.eyeWhiteMaterial);
+      whiteArc.position.set(side * eyeRadius * 0.04, -eyeRadius * 0.02, eyeRadius * 0.28);
+      whiteArc.rotation.z = side === 1 ? -Math.PI * 0.62 : Math.PI * 0.78;
+      eyeGroup.add(whiteArc);
 
-      group.add(eye);
+      // Delicate upper eyelash rim
+      const lash = new THREE.Mesh(lashGeo, this.eyeLashMaterial);
+      lash.position.set(side * eyeRadius * 0.04, eyeRadius * 0.08, eyeRadius * 0.34);
+      lash.rotation.z = side === 1 ? Math.PI * 0.08 : Math.PI * 0.22;
+      eyeGroup.add(lash);
+
+      // Dual kawaii specular catchlights
+      const catchBig = new THREE.Mesh(catchBigGeo, this.catchlightMaterial);
+      catchBig.position.set(eyeRadius * 0.28 * side, eyeRadius * 0.34, eyeRadius * 0.78);
+      eyeGroup.add(catchBig);
+
+      const catchSmall = new THREE.Mesh(catchSmallGeo, this.catchlightMaterial);
+      catchSmall.position.set(-eyeRadius * 0.22 * side, -eyeRadius * 0.26, eyeRadius * 0.78);
+      eyeGroup.add(catchSmall);
+
+      group.add(eyeGroup);
     }
 
     group.applyMatrix4(headMatrix);
+    this.contentGroup.add(group);
+  }
+
+  private addSnoutNostrils(snoutMatrix: THREE.Matrix4, solvedSnout: SolvedPiece) {
+    // Note: snout local -Y points outward toward the viewer (+Z in world space)
+    const nostrilGeo = new THREE.CapsuleGeometry(0.048, 0.14, 4, 8);
+    const group = new THREE.Group();
+    const spread = Math.max(0.3, solvedSnout.maxRadius * 0.28);
+    for (const side of [-1, 1] as const) {
+      const mesh = new THREE.Mesh(nostrilGeo, this.nostrilMaterial);
+      mesh.position.set(side * spread, -0.055, 0.06);
+      mesh.rotation.set(Math.PI / 2, 0, 0);
+      group.add(mesh);
+    }
+    group.applyMatrix4(snoutMatrix);
     this.contentGroup.add(group);
   }
 
@@ -725,25 +896,38 @@ export class CrochetScene3D {
     this.applyMaterialOptions(options.stitchStyle, options.hookPreset);
     this.clearDynamicContent();
 
+    const graph = resolveAssemblyGraph(pattern);
     const viewKey = `${options.selectedPieceId}|${pattern.pieces.map((p) => p.id).join(',')}`;
 
     if (options.selectedPieceId !== 'all') {
       const piece = pattern.pieces.find((p) => p.id === options.selectedPieceId);
       if (piece) {
+        const node = graph.byId.get(piece.id);
+        const shapeMode = node?.shapeMode ?? piece.shapeMode ?? 'normal';
         const visibleRounds = piece.rounds.slice(0, Math.max(0, options.maxRoundsToShow));
-        const solved = this.getSolvedPiece(piece, visibleRounds, options.stitchStyle);
+        const solved = this.getSolvedPiece(piece, visibleRounds, options.stitchStyle, shapeMode);
         const identity = new THREE.Matrix4().identity();
         this.appendSolvedPiece(solved, identity, options.renderMode);
 
-        if (options.showEyes && detectPieceRole(piece.name) === 'head') {
-          const fullSolved = this.getSolvedPiece(piece, piece.rounds, options.stitchStyle);
+        if (options.showEyes && node?.role === 'head') {
+          const fullSolved = this.getSolvedPiece(piece, piece.rounds, options.stitchStyle, shapeMode);
           this.addSafetyEyes(identity, fullSolved, visibleRounds.length, piece.rounds.length);
         }
       }
     } else {
       let remaining = Math.max(0, options.maxRoundsToShow);
-      const rolePieces = pattern.pieces.map((piece) => {
-        const full = this.getSolvedPiece(piece, piece.rounds, options.stitchStyle);
+      interface BuiltEntry {
+        piece: ParsedPiece;
+        conn: ResolvedPieceConnection;
+        full: SolvedPiece;
+        built: SolvedPiece;
+        visibleCount: number;
+      }
+
+      const entriesById = new Map<string, BuiltEntry>();
+      for (const piece of pattern.pieces) {
+        const conn = graph.byId.get(piece.id)!;
+        const full = this.getSolvedPiece(piece, piece.rounds, options.stitchStyle, conn.shapeMode);
         let visibleCount = 0;
         if (remaining > 0) {
           visibleCount = Math.min(remaining, piece.rounds.length);
@@ -753,37 +937,9 @@ export class CrochetScene3D {
         const built =
           visibleCount === piece.rounds.length
             ? full
-            : this.getSolvedPiece(piece, visibleRounds, options.stitchStyle);
-        return {
-          piece,
-          role: detectPieceRole(piece.name),
-          full,
-          built,
-          visibleCount,
-        };
-      });
-
-      const legs = rolePieces.filter((x) => x.role === 'leg');
-      const body = rolePieces.find((x) => x.role === 'body');
-      const head = rolePieces.find((x) => x.role === 'head');
-      const arms = rolePieces.filter((x) => x.role === 'arm');
-      const snouts = rolePieces.filter((x) => x.role === 'snout');
-      const ears = rolePieces.filter((x) => x.role === 'ear');
-      const horns = rolePieces.filter((x) => x.role === 'horn');
-      const tails = rolePieces.filter((x) => x.role === 'tail');
-      const stems = rolePieces.filter((x) => x.role === 'stem');
-      const leaves = rolePieces.filter((x) => x.role === 'leaf');
-      const others = rolePieces.filter((x) => x.role === 'other');
-
-      const legHeight = legs[0]?.full.height ?? 0;
-      const bodyRadius = body?.full.maxRadius ?? 1.75;
-      const bodyHeight = body?.full.height ?? 3.0;
-      const bodyBottom = legHeight * 0.72;
-      const bodyTop = bodyBottom + bodyHeight;
-      const headHeight = head?.full.height ?? 3.0;
-      const headRadius = head?.full.maxRadius ?? 2.05;
-      const headBottom = body ? bodyTop - headHeight * 0.14 : legHeight;
-      const headCenterY = headBottom + headHeight * 0.5;
+            : this.getSolvedPiece(piece, visibleRounds, options.stitchStyle, conn.shapeMode);
+        entriesById.set(piece.id, { piece, conn, full, built, visibleCount });
+      }
 
       const makeTransform = (
         pos: [number, number, number],
@@ -797,7 +953,7 @@ export class CrochetScene3D {
       };
 
       const makeAnchoredTransform = (
-        worldPos: [number, number, number],
+        worldPos: THREE.Vector3,
         rot: [number, number, number],
         localPivot: [number, number, number]
       ) => {
@@ -810,181 +966,351 @@ export class CrochetScene3D {
           new THREE.Euler(rot[0], rot[1], rot[2])
         );
         const tWorld = new THREE.Matrix4().makeTranslation(
-          worldPos[0],
-          worldPos[1],
-          worldPos[2]
+          worldPos.x,
+          worldPos.y,
+          worldPos.z
         );
         return tWorld.multiply(rMat).multiply(tPivot);
       };
 
-      // Legs
-      for (const item of legs) {
-        const qty = item.piece.quantity;
-        if (qty === 2) {
-          this.appendSolvedPiece(
-            item.built,
-            makeTransform([-bodyRadius * 0.48, 0, 0.08], [0.04, 0, 0.04]),
-            options.renderMode
-          );
-          this.appendSolvedPiece(
-            item.built,
-            makeTransform([bodyRadius * 0.48, 0, 0.08], [0.04, 0, -0.04]),
-            options.renderMode
-          );
-        } else {
-          for (let q = 0; q < qty; q += 1) {
-            const offset = (q - (qty - 1) / 2) * (item.full.maxRadius * 2.1);
-            this.appendSolvedPiece(item.built, makeTransform([offset, 0, 0]), options.renderMode);
+      const makeQuatAnchoredTransform = (
+        worldPos: THREE.Vector3,
+        quat: THREE.Quaternion,
+        localPivot: [number, number, number]
+      ) => {
+        const tPivot = new THREE.Matrix4().makeTranslation(
+          -localPivot[0],
+          -localPivot[1],
+          -localPivot[2]
+        );
+        const rMat = new THREE.Matrix4().makeRotationFromQuaternion(quat);
+        const tWorld = new THREE.Matrix4().makeTranslation(
+          worldPos.x,
+          worldPos.y,
+          worldPos.z
+        );
+        return tWorld.multiply(rMat).multiply(tPivot);
+      };
+
+      const worldMatricesById = new Map<string, THREE.Matrix4>();
+      const localOrigin = new THREE.Vector3();
+
+      // Determine vertical lift for root body if any legs attach below it
+      const rootEntry = graph.rootId ? entriesById.get(graph.rootId) ?? null : null;
+      let rootElevation = 0;
+      if (rootEntry) {
+        const legsBelow = graph.nodes.filter(
+          (n) => n.parentId === rootEntry.piece.id && n.zone === 'abajo'
+        );
+        if (legsBelow.length > 0) {
+          const legEntry = entriesById.get(legsBelow[0].pieceId);
+          if (legEntry) {
+            rootElevation = legEntry.full.height * (1 - legsBelow[0].insertDepth);
           }
         }
       }
 
-      // Body
-      if (body) {
-        this.appendSolvedPiece(body.built, makeTransform([0, bodyBottom, 0]), options.renderMode);
-      }
+      let orphanCursorX = rootEntry ? rootEntry.full.maxRadius + 3.0 : 0;
+      const degToRad = (deg: number) => (deg * Math.PI) / 180;
 
-      // Arms (yellow shoulder tucked inside torso sides, brown hoof hanging outward/forward)
-      for (const item of arms) {
-        const armY = bodyBottom + bodyHeight * 0.5;
-        const armPivot: [number, number, number] = [0, item.full.height, 0];
-        if (item.piece.quantity === 2) {
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([-bodyRadius * 0.72, armY, 0.14], [-0.18, 0, -0.44], armPivot),
-            options.renderMode
-          );
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([bodyRadius * 0.72, armY, 0.14], [-0.18, 0, 0.44], armPivot),
-            options.renderMode
-          );
-        } else {
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([bodyRadius * 0.72, armY, 0.14], [-0.18, 0, 0.44], armPivot),
-            options.renderMode
-          );
+      // Track stem radius for leaf placement
+      let lastStemRadius = 0.36;
+
+      for (const conn of graph.topoOrder) {
+        const entry = entriesById.get(conn.pieceId);
+        if (!entry) continue;
+
+        const parentEntry = conn.parentId ? entriesById.get(conn.parentId) ?? null : null;
+        const parentMatrix = conn.parentId ? worldMatricesById.get(conn.parentId) ?? null : null;
+
+        // Root or orphan piece
+        if (!parentEntry || !parentMatrix) {
+          let mat: THREE.Matrix4;
+          if (rootEntry && conn.pieceId === rootEntry.piece.id) {
+            mat = makeTransform([0, rootElevation, 0]);
+          } else if (graph.nodes.length === 1 && entry.piece.quantity === 1) {
+            mat = makeTransform([0, 0, 0]);
+          } else {
+            mat = makeTransform([orphanCursorX, 0, 0]);
+            orphanCursorX += Math.max(2.2, entry.full.maxRadius * 2.4);
+          }
+          worldMatricesById.set(conn.pieceId, mat);
+          for (let q = 0; q < entry.piece.quantity; q += 1) {
+            const qMat =
+              q === 0
+                ? mat
+                : mat
+                    .clone()
+                    .multiply(makeTransform([q * Math.max(2.0, entry.full.maxRadius * 2.2), 0, 0]));
+            this.appendSolvedPiece(entry.built, qMat, options.renderMode);
+            if (options.showEyes && conn.role === 'head' && q === 0) {
+              this.addSafetyEyes(qMat, entry.full, entry.visibleCount, entry.piece.rounds.length);
+            }
+          }
+          continue;
         }
-      }
 
-      // Head
-      const headMatrix = makeTransform([0, headBottom, 0]);
-      if (head) {
-        this.appendSolvedPiece(head.built, headMatrix, options.renderMode);
-        if (options.showEyes) {
-          this.addSafetyEyes(headMatrix, head.full, head.visibleCount, head.piece.rounds.length);
+        const pFull = parentEntry.full;
+        const pEffectiveH =
+          conn.role === 'head' || conn.role === 'stem' || conn.role === 'leaf'
+            ? pFull.height
+            : pFull.torsoHeight;
+        const pLocalToWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(parentMatrix);
+        const pNormToWorld = (n: THREE.Vector3) =>
+          n.clone().transformDirection(parentMatrix).normalize();
+
+        // ZONE: abajo (Legs under body, standing on y = 0)
+        if (conn.zone === 'abajo') {
+          const qty = entry.piece.quantity;
+          const legAnchorY = pEffectiveH * 0.08;
+          const parentBottomWorld = pLocalToWorld(new THREE.Vector3(0, legAnchorY, 0));
+          const spreadX = Math.max(entry.full.maxRadius * 1.05, pFull.maxRadius * 0.48);
+          const firstMat = makeTransform([-spreadX, 0, 0.06], [0.03, 0, degToRad(conn.angleDeg)]);
+          worldMatricesById.set(conn.pieceId, firstMat);
+
+          if (qty === 2) {
+            for (const side of [-1, 1] as const) {
+              const lMat = makeTransform(
+                [side * spreadX, 0, 0.06],
+                [0.03, 0, -side * degToRad(conn.angleDeg)]
+              );
+              this.appendSolvedPiece(entry.built, lMat, options.renderMode);
+              if (options.renderMode === 'connections') {
+                const topWorld = new THREE.Vector3(0, entry.full.height, 0).applyMatrix4(lMat);
+                this.addConnectionMarker(parentBottomWorld, topWorld, false);
+              }
+            }
+          } else {
+            for (let q = 0; q < qty; q += 1) {
+              const offset = (q - (qty - 1) / 2) * (entry.full.maxRadius * 2.1);
+              const lMat = makeTransform([offset, 0, 0.04]);
+              this.appendSolvedPiece(entry.built, lMat, options.renderMode);
+              if (options.renderMode === 'connections') {
+                const topWorld = new THREE.Vector3(0, entry.full.height, 0).applyMatrix4(lMat);
+                this.addConnectionMarker(parentBottomWorld, topWorld, false);
+              }
+            }
+          }
+          continue;
         }
-      }
 
-      // Snout (open base anchored flush on front of face, closed white tip facing +Z)
-      for (const item of snouts) {
-        const snoutY = headCenterY - headHeight * 0.14;
-        const snoutZ = headRadius * 0.8;
-        this.appendSolvedPiece(
-          item.built,
-          makeAnchoredTransform([0, snoutY, snoutZ], [-Math.PI / 2, 0, 0], [0, item.full.height, 0]),
-          options.renderMode
-        );
-      }
+        // ZONE: arriba (Head on neck dowel, stem, or leaf on pumpkin crown)
+        if (conn.zone === 'arriba') {
+          if (conn.role === 'stem') {
+            lastStemRadius = entry.full.maxRadius;
+          }
+          const isRibbedParent = parentEntry.piece.ribsCount >= 4;
+          const localTopY = isRibbedParent ? pFull.height - pFull.height * 0.14 : pFull.height;
+          const neckLength = Math.max(pFull.height - pFull.torsoHeight, pFull.height * 0.24);
+          const isEmbedded = conn.joinType === 'incrustado';
 
-      // Ears (upper sides of head, angled outward)
-      for (const item of ears) {
-        const earY = headBottom + headHeight * 0.78;
-        const earX = headRadius * 0.84;
-        if (item.piece.quantity === 2) {
-          this.appendSolvedPiece(
-            item.built,
-            makeTransform([-earX, earY, -0.14], [0.08, 0, 1.05]),
-            options.renderMode
-          );
-          this.appendSolvedPiece(
-            item.built,
-            makeTransform([earX, earY, -0.14], [0.08, 0, -1.05]),
-            options.renderMode
-          );
-        } else {
-          this.appendSolvedPiece(
-            item.built,
-            makeTransform([earX, earY, -0.14], [0.08, 0, -1.05]),
-            options.renderMode
-          );
-        }
-      }
+          let childBottomLocalY: number;
+          if (isEmbedded) {
+            childBottomLocalY = localTopY - neckLength * conn.insertDepth;
+          } else {
+            childBottomLocalY = localTopY - entry.full.height * conn.insertDepth;
+          }
 
-      // Horns (yellow base anchored at crown, brown tip angled upward and slightly outward)
-      for (const item of horns) {
-        const hornBaseY = headBottom + headHeight * 0.88;
-        const hornX = headRadius * 0.34;
-        const hornPivot: [number, number, number] = [0, item.full.height, 0];
-        if (item.piece.quantity === 2) {
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([-hornX, hornBaseY, -0.05], [-0.08, 0, Math.PI + 0.18], hornPivot),
-            options.renderMode
-          );
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([hornX, hornBaseY, -0.05], [-0.08, 0, Math.PI - 0.18], hornPivot),
-            options.renderMode
-          );
-        } else {
-          this.appendSolvedPiece(
-            item.built,
-            makeAnchoredTransform([0, hornBaseY, -0.05], [-0.08, 0, Math.PI], hornPivot),
-            options.renderMode
-          );
-        }
-      }
-
-      // Tail
-      for (const item of tails) {
-        this.appendSolvedPiece(
-          item.built,
-          makeTransform([0, bodyBottom + bodyHeight * 0.25, -bodyRadius * 0.88], [1.1, 0, 0]),
-          options.renderMode
-        );
-      }
-
-      // Stem (centered on top crown, nestled inside pumpkin dimple when ribbed)
-      const crownY =
-        (body?.piece.ribsCount ?? 0) >= 4 ? bodyTop - bodyHeight * 0.14 : bodyTop;
-      for (const item of stems) {
-        const stemY = crownY - item.full.height * 0.18;
-        this.appendSolvedPiece(
-          item.built,
-          makeTransform([0, stemY, 0], [0, 0, 0.14]),
-          options.renderMode
-        );
-      }
-
-      // Leaf (attached at base of stem, angled outward across the crown)
-      const stemRadius = stems[0]?.full.maxRadius ?? 0.36;
-      leaves.forEach((item, idx) => {
-        const angle = idx * 1.15;
-        const offsetX = Math.cos(angle) * stemRadius * 1.15;
-        const offsetZ = Math.sin(angle) * stemRadius * 1.15;
-        this.appendSolvedPiece(
-          item.built,
-          makeTransform([offsetX, crownY - 0.06, offsetZ], [0.06, -angle, -0.82]),
-          options.renderMode
-        );
-      });
-
-      // Unrecognized standalone pieces arranged neatly (or centered if single piece!)
-      if (!body && !head && legs.length === 0 && others.length === 1 && others[0].piece.quantity === 1) {
-        this.appendSolvedPiece(others[0].built, makeTransform([0, 0, 0]), options.renderMode);
-      } else {
-        let extraCursorX = body || head ? bodyRadius + 3.0 : 0;
-        for (const item of others) {
-          for (let q = 0; q < item.piece.quantity; q += 1) {
-            this.appendSolvedPiece(
-              item.built,
-              makeTransform([extraCursorX, 0, 0]),
-              options.renderMode
+          if (conn.role === 'leaf') {
+            const offsetX = Math.max(0.32, lastStemRadius * 1.15);
+            const leafWorld = pLocalToWorld(
+              new THREE.Vector3(offsetX, localTopY - 0.06, 0.05)
             );
-            extraCursorX += Math.max(2.2, item.full.maxRadius * 2.4);
+            const leafMat = makeTransform(
+              [leafWorld.x, leafWorld.y, leafWorld.z],
+              [0.08, -0.15, -degToRad(Math.max(20, conn.angleDeg))]
+            );
+            worldMatricesById.set(conn.pieceId, leafMat);
+            this.appendSolvedPiece(entry.built, leafMat, options.renderMode);
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(
+                pLocalToWorld(new THREE.Vector3(0, localTopY, 0)),
+                leafWorld,
+                false
+              );
+            }
+            continue;
           }
+
+          const attachWorld = pLocalToWorld(new THREE.Vector3(0, childBottomLocalY, 0));
+          const cMat = makeTransform(
+            [attachWorld.x, attachWorld.y, attachWorld.z],
+            [0, 0, degToRad(conn.angleDeg)]
+          );
+          worldMatricesById.set(conn.pieceId, cMat);
+          this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+
+          if (options.showEyes && conn.role === 'head') {
+            this.addSafetyEyes(cMat, entry.full, entry.visibleCount, entry.piece.rounds.length);
+          }
+
+          if (options.renderMode === 'connections') {
+            const neckBaseWorld = pLocalToWorld(new THREE.Vector3(0, pFull.torsoHeight, 0));
+            const neckTipWorld = pLocalToWorld(new THREE.Vector3(0, pFull.height, 0));
+            this.addConnectionMarker(
+              isEmbedded ? neckBaseWorld : pLocalToWorld(new THREE.Vector3(0, localTopY, 0)),
+              attachWorld,
+              isEmbedded,
+              isEmbedded ? neckTipWorld : undefined
+            );
+          }
+          continue;
+        }
+
+        // ZONE: lados (Arms with pinched shoulders, flattened cupped ears)
+        if (conn.zone === 'lados') {
+          const targetLocalY = conn.heightRatio * pEffectiveH;
+          const sides: Array<-1 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [1];
+          for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
+            const side = sides[sIdx];
+            const az = side * (Math.PI / 2);
+            const surf = this.sampleParentSurface(pFull, targetLocalY, az);
+            const worldSurf = pLocalToWorld(surf.pos);
+            const worldNorm = pNormToWorld(surf.norm);
+            const sink = entry.full.height * conn.insertDepth * 0.28;
+            const anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
+
+            let rot: [number, number, number];
+            if (conn.role === 'ear') {
+              // Flat cupped ear tips point outward & upward, front face stays facing +Z
+              rot = [0.08, -side * 0.12, side * (Math.PI / 2 + degToRad(conn.angleDeg))];
+            } else {
+              // Arms hang downward and outward from tucked pinched shoulder
+              rot = [-0.14, 0, side * degToRad(conn.angleDeg)];
+            }
+
+            const cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            if (sIdx === 0) {
+              worldMatricesById.set(conn.pieceId, cMat);
+            }
+            this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(worldSurf, anchorWorld, conn.joinType === 'incrustado');
+            }
+          }
+          continue;
+        }
+
+        // ZONE: superior-lados (Giraffe horns / ossicones on upper crown)
+        if (conn.zone === 'superior-lados') {
+          const targetLocalY = conn.heightRatio * pEffectiveH;
+          const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [0];
+          for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
+            const side = sides[sIdx];
+            const xOffset = side * pFull.maxRadius * 0.34;
+            const az = side === 0 ? 0 : Math.asin(Math.min(0.85, xOffset / Math.max(0.4, pFull.maxRadius)));
+            const surf = this.sampleParentSurface(pFull, targetLocalY, az);
+            // Clamp crown anchor near actual top surface so horns sit firmly on the crown
+            const crownLocal = new THREE.Vector3(
+              xOffset,
+              Math.max(surf.pos.y, pFull.height * 0.91),
+              -0.06
+            );
+            const worldSurf = pLocalToWorld(crownLocal);
+            const sink = entry.full.height * conn.insertDepth * 0.38;
+            const anchorWorld = worldSurf.clone().add(new THREE.Vector3(0, -sink, 0));
+
+            const rot: [number, number, number] = [
+              -0.06,
+              0,
+              side * (Math.PI - degToRad(conn.angleDeg)),
+            ];
+            const cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            if (sIdx === 0) {
+              worldMatricesById.set(conn.pieceId, cMat);
+            }
+            this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(worldSurf, anchorWorld, false);
+            }
+          }
+          continue;
+        }
+
+        // ZONES: frente, frente-izq, frente-der, atras (Snout, spots, tail)
+        const baseAzimuth =
+          conn.zone === 'atras'
+            ? Math.PI
+            : conn.zone === 'frente-izq'
+              ? -0.45
+              : conn.zone === 'frente-der'
+                ? 0.22
+                : 0;
+
+        if (conn.joinType === 'parche' || conn.role === 'spot') {
+          // Organic spot clusters matching real AMIGUMINAT giraffe (3 distinct non-touching spots)
+          const headCluster: Array<[number, number]> = [
+            [0.14, 0.18],
+            [0.01, -0.24],
+            [-0.14, -0.52],
+          ];
+          const chestCluster: Array<[number, number]> = [
+            [0.22, 0.12],
+            [-0.14, 0.36],
+            [-0.08, -0.36],
+          ];
+          const offsets =
+            parentEntry.conn.role === 'head' ? headCluster : chestCluster;
+
+          for (let q = 0; q < entry.piece.quantity; q += 1) {
+            const [dH, dAz] =
+              entry.piece.quantity > 1
+                ? offsets[q % offsets.length]
+                : [0, 0];
+            const hR = Math.max(0.15, Math.min(0.96, conn.heightRatio + dH));
+            const az = baseAzimuth + dAz;
+            const surf = this.sampleParentSurface(pFull, hR * pEffectiveH, az);
+            const worldSurf = pLocalToWorld(surf.pos);
+            const worldNorm = pNormToWorld(surf.norm);
+            const anchorWorld = worldSurf.clone().addScaledVector(worldNorm, 0.075);
+            // Bottom cap (-Y) shows the spiral crochet circle outward along the surface normal
+            const quat = new THREE.Quaternion().setFromUnitVectors(
+              new THREE.Vector3(0, -1, 0),
+              worldNorm
+            );
+            const sMat = makeQuatAnchoredTransform(anchorWorld, quat, [0, 0, 0]);
+            if (q === 0) {
+              worldMatricesById.set(conn.pieceId, sMat);
+            }
+            this.appendSolvedPiece(entry.built, sMat, options.renderMode);
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(worldSurf, anchorWorld, false);
+            }
+          }
+          continue;
+        }
+
+        // Snout (front) or tail (back)
+        const targetLocalY = conn.heightRatio * pEffectiveH;
+        const surf = this.sampleParentSurface(pFull, targetLocalY, baseAzimuth);
+        const worldSurf = pLocalToWorld(surf.pos);
+        const worldNorm = pNormToWorld(surf.norm);
+        const outDir =
+          conn.role === 'snout'
+            ? new THREE.Vector3(worldNorm.x, worldNorm.y * 0.22, worldNorm.z).normalize()
+            : worldNorm;
+        const sink = entry.full.height * conn.insertDepth;
+        const anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink);
+        const quat = new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, -1, 0),
+          outDir
+        );
+        const cMat = makeQuatAnchoredTransform(anchorWorld, quat, [0, entry.full.height, 0]);
+        worldMatricesById.set(conn.pieceId, cMat);
+        this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+
+        if (options.showEyes && conn.role === 'snout' && entry.visibleCount >= 2) {
+          this.addSnoutNostrils(cMat, entry.full);
+        }
+
+        if (options.renderMode === 'connections') {
+          this.addConnectionMarker(
+            worldSurf,
+            localOrigin.copy(anchorWorld),
+            conn.joinType === 'incrustado'
+          );
         }
       }
     }
@@ -1059,12 +1385,21 @@ export class CrochetScene3D {
     this.clearDynamicContent();
     this.solveCache.clear();
     this.fabricMaterial.dispose();
+    this.xrayMaterial.dispose();
     this.ghostMaterial.dispose();
     this.topoLineMaterial.dispose();
     this.topoNodeGeometry.dispose();
     this.topoNodeMaterial.dispose();
     this.eyeMaterial.dispose();
+    this.eyeWhiteMaterial.dispose();
+    this.eyeLashMaterial.dispose();
+    this.nostrilMaterial.dispose();
     this.catchlightMaterial.dispose();
+    this.connAnchorGeo.dispose();
+    this.connParentMat.dispose();
+    this.connChildMat.dispose();
+    this.connLineMat.dispose();
+    this.connAxisMat.dispose();
     this.shadowDisk.geometry.dispose();
     (this.shadowDisk.material as THREE.Material).dispose();
     this.controls.dispose();

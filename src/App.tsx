@@ -124,6 +124,8 @@ export function App() {
           onUpdateColorHex={handleUpdateColorHex}
           onAddColor={handleAddColor}
           onRemoveColor={handleRemoveColor}
+          renderMode={renderMode}
+          onRenderModeChange={setRenderMode}
         />
 
         <Viewer3DPanel
