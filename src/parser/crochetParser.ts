@@ -53,7 +53,7 @@ const STITCH_SPECS: Record<
 };
 
 const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
-  'gris claro': { name: 'Gris claro', hex: '#C6C8CC' },
+  'gris claro': { name: 'Gris claro', hex: '#B2B7C0' },
   'gris oscuro': { name: 'Gris oscuro', hex: '#5E636A' },
   'azul oscuro': { name: 'Azul oscuro', hex: '#1F3557' },
   'azul marino': { name: 'Azul marino', hex: '#1F3557' },
@@ -838,11 +838,12 @@ function parseExpression(
   const len = expr.length;
 
   const readSuffixMultiplier = (offset: number): { mult: number; consumedLen: number } => {
-    const m = expr.slice(offset).match(/^\s*[×xX*]\s*(\d+)\b/);
+    const m = expr.slice(offset).match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*[×xX])\b/);
     if (!m) return { mult: 1, consumedLen: 0 };
-    const val = Math.min(Math.max(Number(m[1]), 0), MAX_REPEAT_COUNT);
-    if (Number(m[1]) > MAX_REPEAT_COUNT) {
-      state.unknownTokens.push(`repetición demasiado alta (×${m[1]})`);
+    const raw = Number(m[1] ?? m[2]);
+    const val = Math.min(Math.max(raw, 0), MAX_REPEAT_COUNT);
+    if (raw > MAX_REPEAT_COUNT) {
+      state.unknownTokens.push(`repetición demasiado alta (×${raw})`);
       return { mult: 0, consumedLen: m[0].length };
     }
     return { mult: val, consumedLen: m[0].length };
@@ -928,7 +929,7 @@ function parseExpression(
       }
       const inner = expr.slice(i + 1, closeBracketIdx).trim();
       const afterClose = expr.slice(closeBracketIdx + 1);
-      const repMatch = afterClose.match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*veces?)\b/i);
+      const repMatch = afterClose.match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*(?:[×xX]|veces?))\b/i);
 
       // Probe whether inner text is a stitch sequence rather than a color name
       const probeState: ParseRoundState = {
@@ -1010,7 +1011,7 @@ function parseExpression(
       continue;
     }
 
-    // Repeated or parenthesized groups: (...)×N, (...)xN, (...)*N, (...) N veces, or (BLO)
+    // Repeated or parenthesized groups: (...)×N, (...)xN, (...) Nx, (...)*N, (...) N veces, or (BLO)
     if (rest[0] === '(') {
       const closeIdx = findMatchingParen(expr, i);
       if (closeIdx === -1) {
@@ -1020,7 +1021,7 @@ function parseExpression(
 
       const inner = expr.slice(i + 1, closeIdx).trim();
       const afterClose = expr.slice(closeIdx + 1);
-      const repMatch = afterClose.match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*veces?)\b/i);
+      const repMatch = afterClose.match(/^\s*(?:[×xX*]\s*(\d+)|(\d+)\s*(?:[×xX]|veces?))\b/i);
 
       if (repMatch) {
         const repeatRaw = Number(repMatch[1] ?? repMatch[2]);
@@ -1051,6 +1052,38 @@ function parseExpression(
         lastWasStitch = state.stitches.length > groupStart;
       }
       i = closeIdx + 1;
+      continue;
+    }
+
+    // Reverse magic ring syntax: "6pb en am", "7pb en am", "6 pb en anillo mágico"
+    const revMagicMatch = rest.match(
+      /^(?:(\d+)\s*)?(pma|mpa|hdc|pa|dc|pd|pe|pr|sl\s*st|pb|mp|sc|cad|ch|puntos?\s+bajos?)\s+en\s+(?:un\s+|el\s+)?(?:mr|am|anillo\s+m[aá]gico)(?=$|[\s,;+·•|.)])/i
+    );
+    if (revMagicMatch) {
+      const count = revMagicMatch[1] ? Number(revMagicMatch[1]) : 6;
+      const rawMagicType = normalizeText(revMagicMatch[2] ?? 'pb').replace(/\s+/g, '');
+      let stitchType: 'pma' | 'pa' | 'pd' | 'pb' | 'cad' = 'pb';
+      if (['pma', 'mpa', 'hdc'].includes(rawMagicType)) stitchType = 'pma';
+      else if (['pa', 'dc'].includes(rawMagicType)) stitchType = 'pa';
+      else if (['pd', 'pe', 'pr', 'slst'].includes(rawMagicType)) stitchType = 'pd';
+      else if (['cad', 'ch'].includes(rawMagicType)) stitchType = 'cad';
+
+      const spec = STITCH_SPECS[stitchType] ?? STITCH_SPECS.pb;
+      state.isMagicRing = true;
+      state.producedCount += count;
+      state.lastBatchStart = state.stitches.length;
+      pushStitchUnits(
+        state,
+        'am',
+        spec.bodyType,
+        'ring',
+        [],
+        count,
+        spec.heightFactor,
+        spec.yarnFactor
+      );
+      lastWasStitch = true;
+      i += revMagicMatch[0].length;
       continue;
     }
 
@@ -1609,8 +1642,12 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     }
 
     let exprBody = exprBodyInput;
+    // Strip trailing PDF round-count note like "- (3carr)", "(4 vueltas)", "- (2filas)"
+    exprBody = exprBody
+      .replace(/(?:\s*[-–—])?\s*\(\s*\d+\s*(?:carr(?:eiras?)?\.?|vueltas?|v|filas?|rondas?)\s*\)\s*$/i, '')
+      .trim();
     let declaredCount: number | null = null;
-    const declaredMatch = exprBody.match(/\(\s*(\d+)\s*(?:pts?|puntos?)?\s*\)\s*$/i);
+    const declaredMatch = exprBody.match(/(?:\s*[-–—])?\s*\(\s*(\d+)\s*(?:pts?|puntos?)?\s*\)\s*$/i);
     if (declaredMatch) {
       declaredCount = Number(declaredMatch[1]);
       exprBody = exprBody.slice(0, declaredMatch.index).trim();

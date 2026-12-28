@@ -365,4 +365,42 @@ Sentido: horizontal
       }
     }
   });
+
+  it('modela aumentos asimétricos de frente en cabezas horizontales y calcula lateralRadius menor a maxRadius', () => {
+    const browHead = `CABEZA
+Sentido: horizontal
+1v: 6pb en am (6)
+2v: 6aum (12)
+3v: (1pb, 1aum) 6x (18)
+4v: (2pb, 1aum) 6x (24)
+5v: (3pb, 1aum) 6x (30)
+6v-8v: 30pb (30)
+9v: 9pb, (1pb, 1aum) 6x, 9pb (36)
+10v: 9pb, (2pb, 1aum) 6x, 9pb (42)
+11v-13v: 42pb (42)
+14v: (5pb, 1dism) 6x (36)
+15v: (4pb, 1dism) 6x (30)
+16v: (3pb, 1dism) 6x (24)
+17v: (2pb, 1dism) 6x (18)
+18v: (1pb, 1dism) 6x (12)
+19v: 6dism (6)`;
+    const hp = parseCrochetPattern(browHead, DEFAULT_YARN_PALETTE).pieces[0];
+    const hs = solveCrochetPiece(hp, hp.rounds, 'X');
+
+    expect(hs.lateralRadius).toBeLessThan(hs.maxRadius);
+
+    // Mid-Y of snout ring (r5) should sit noticeably lower than mid-Y of expanded brow/skull ring (r11)
+    const ringMidY = (rIdx: number) => {
+      const rr = hs.rings[rIdx];
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let j = 0; j < rr.count; j += 1) {
+        const y = hs.positions[(rr.nodeStart + j) * 3 + 1];
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      return (minY + maxY) * 0.5;
+    };
+    expect(ringMidY(10)).toBeGreaterThan(ringMidY(4) + 0.12);
+  });
 });

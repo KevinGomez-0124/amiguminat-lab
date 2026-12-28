@@ -90,6 +90,7 @@ export interface SolvedPiece {
   torsoHeight: number;
   headRegion: { startY: number; endY: number; maxRadius: number } | null;
   maxRadius: number;
+  lateralRadius: number;
   topRingRadius: number;
   centroidX: number;
   centroidZ: number;
@@ -288,6 +289,7 @@ function finalizeRingMetrics(
   centroidX: number;
   centroidZ: number;
   maxRadius: number;
+  lateralRadius: number;
   topRingRadius: number;
   ringAvgY: number[];
   ringAvgZ: number[];
@@ -316,7 +318,10 @@ function finalizeRingMetrics(
   const centroidZ = nodeCount > 0 ? sumZ / nodeCount : 0;
 
   let maxRadius = 0.25;
+  let lateralRadius = 0.25;
   for (let i = 0; i < nodeCount; i += 1) {
+    const absX = Math.abs(positions[i * 3] - centroidX);
+    if (absX > lateralRadius) lateralRadius = absX;
     const rad = Math.hypot(positions[i * 3] - centroidX, positions[i * 3 + 2] - centroidZ);
     if (rad > maxRadius) maxRadius = rad;
   }
@@ -354,6 +359,7 @@ function finalizeRingMetrics(
     centroidX,
     centroidZ,
     maxRadius,
+    lateralRadius,
     topRingRadius,
     ringAvgY,
     ringAvgZ,
@@ -417,7 +423,8 @@ function solveOpenRowsPiece(
   for (let r = 0; r < rings.length; r += 1) {
     const rr = rings[r];
     const count = rr.count;
-    const width = rowWidths[r];
+    const isOuterRow = rings.length >= 3 && (r === 0 || r === rings.length - 1);
+    const width = rowWidths[r] * (isOuterRow ? 0.92 : 1.0);
     const yNorm = r / Math.max(1, rings.length - 1);
     if (r > 0) cursorY += rowHeights[r] * 0.92;
 
@@ -425,16 +432,16 @@ function solveOpenRowsPiece(
       const t = count === 1 ? 0.5 : j / (count - 1);
       const x = (t - 0.5) * width;
       const xNorm = x / Math.max(0.2, maxW * 0.5);
-      // Gentle organic forward cup along flat crocheted ear/flap
-      const z = -0.055 * xNorm * xNorm + 0.045 * Math.sin(Math.PI * yNorm);
+      // Soft C-cupped organic curvature along flat crocheted ear/flap
+      const z = -0.15 * xNorm * xNorm + 0.065 * Math.sin(Math.PI * yNorm);
       const idx = rr.nodeStart + j;
       positions[idx * 3] = x;
       positions[idx * 3 + 1] = cursorY;
       positions[idx * 3 + 2] = z;
 
       // Approximate smooth +Z normal tilted slightly outward at edges
-      const nx = xNorm * 0.14;
-      const ny = (0.5 - yNorm) * 0.06;
+      const nx = xNorm * 0.24;
+      const ny = (0.5 - yNorm) * 0.08;
       const nz = 1.0;
       const nLen = Math.hypot(nx, ny, nz) || 1;
       normals[idx * 3] = nx / nLen;
@@ -479,6 +486,7 @@ function solveOpenRowsPiece(
     torsoHeight: metrics.height,
     headRegion: null,
     maxRadius: Math.max(maxW * 0.5, metrics.maxRadius),
+    lateralRadius: Math.max(maxW * 0.5, metrics.lateralRadius),
     topRingRadius: metrics.topRingRadius,
     centroidX: metrics.centroidX,
     centroidZ: metrics.centroidZ,
@@ -520,6 +528,7 @@ export function solveCrochetPiece(
       torsoHeight: 0,
       headRegion: null,
       maxRadius: 0,
+      lateralRadius: 0,
       topRingRadius: 0,
       centroidX: 0,
       centroidZ: 0,
@@ -700,9 +709,34 @@ export function solveCrochetPiece(
     }
 
     const meanDrift = Math.atan2(driftSin, driftCos);
+    let vecX = 0;
+    let vecZ = 0;
+    let shapingWeight = 0;
     for (let j = 0; j < count; j += 1) {
       const baseAngle = ringAngles[r][j] - meanDrift;
       ringAngles[r][j] = baseAngle;
+      const unit = stitches[j] ?? buildFallbackUnit(ring.round);
+      const w = unit.shaping === 'inc' ? 1 : unit.shaping === 'dec' ? -1 : 0;
+      if (w !== 0) {
+        vecX += Math.cos(baseAngle) * w;
+        vecZ += Math.sin(baseAngle) * w;
+        shapingWeight += Math.abs(w);
+      }
+    }
+
+    const asymMag = shapingWeight > 0 ? Math.hypot(vecX, vecZ) : 0;
+    const asymmetry = shapingWeight > 0 ? Math.min(1, asymMag / shapingWeight) : 0;
+    const hasAsym = asymmetry > 0.25 && asymMag > 1e-4;
+    const pxDir = hasAsym ? vecX / asymMag : 0;
+    const pzDir = hasAsym ? vecZ / asymMag : 0;
+
+    if (hasAsym) {
+      ringCentersX[r] = ringCentersX[r - 1] + pxDir * Math.abs(dr) * asymmetry * 0.92;
+      ringCentersZ[r] = ringCentersZ[r - 1] + pzDir * Math.abs(dr) * asymmetry * 0.92;
+    }
+
+    for (let j = 0; j < count; j += 1) {
+      const baseAngle = ringAngles[r][j];
 
       // Subtle symmetry break from local increases/decreases and taller stitches
       const unit = stitches[j] ?? buildFallbackUnit(ring.round);
@@ -710,9 +744,11 @@ export function solveCrochetPiece(
         unit.shaping === 'inc' ? 0.18 * params.stitchWidth : unit.shaping === 'dec' ? -0.14 * params.stitchWidth : 0;
       const heightBoost = Math.max(0, getStitchHeight(unit, params) - params.pbHeight) * 0.55;
 
-      const localR = radius + localShapeBias;
-      const x = ringCentersX[r - 1] + Math.cos(baseAngle) * localR;
-      const z = ringCentersZ[r - 1] + Math.sin(baseAngle) * localR;
+      const proj = hasAsym ? Math.cos(baseAngle) * pxDir + Math.sin(baseAngle) * pzDir : 0;
+      const asymScale = hasAsym ? 1 + 0.12 * asymmetry * proj : 1;
+      const localR = radius * asymScale + localShapeBias;
+      const x = (hasAsym ? ringCentersX[r] : ringCentersX[r - 1]) + Math.cos(baseAngle) * localR;
+      const z = (hasAsym ? ringCentersZ[r] : ringCentersZ[r - 1]) + Math.sin(baseAngle) * localR;
       const y = ringY[r] + heightBoost;
 
       const idx = ring.nodeStart + j;
@@ -724,8 +760,10 @@ export function solveCrochetPiece(
       shiftSumZ += Math.sin(baseAngle) * localShapeBias;
     }
 
-    ringCentersX[r] = ringCentersX[r - 1] + (shiftSumX / count) * 0.35;
-    ringCentersZ[r] = ringCentersZ[r - 1] + (shiftSumZ / count) * 0.35;
+    if (!hasAsym) {
+      ringCentersX[r] = ringCentersX[r - 1] + (shiftSumX / count) * 0.35;
+      ringCentersZ[r] = ringCentersZ[r - 1] + (shiftSumZ / count) * 0.35;
+    }
 
     // Fix exact parent span continuity across wrap-around seams for cell meshing
     if (hasReliableParents) {
@@ -1172,8 +1210,18 @@ export function solveCrochetPiece(
 
   // Normalize vertical position so bottom sits at y = 0 and compute final metrics
   const metrics = finalizeRingMetrics(positions, rings, nodeCount);
-  const { minY, maxY, height, centroidX, centroidZ, maxRadius, topRingRadius, ringAvgY, ringAvgZ } =
-    metrics;
+  const {
+    minY,
+    maxY,
+    height,
+    centroidX,
+    centroidZ,
+    maxRadius,
+    lateralRadius,
+    topRingRadius,
+    ringAvgY,
+    ringAvgZ,
+  } = metrics;
 
   let torsoHeight = height;
   let headRegion: { startY: number; endY: number; maxRadius: number } | null = null;
@@ -1282,6 +1330,7 @@ export function solveCrochetPiece(
     torsoHeight,
     headRegion,
     maxRadius,
+    lateralRadius,
     topRingRadius,
     centroidX,
     centroidZ,

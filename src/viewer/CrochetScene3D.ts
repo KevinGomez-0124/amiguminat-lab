@@ -248,8 +248,23 @@ function buildOpenRowsFabricGeometry(
         const w3 = pushVertex(tmpP.copy(pTop).addScaledVector(nTop, -halfT), wallN, au3, av3, cellColor);
         idxArr.push(w0, w1, w3, w0, w3, w2);
       };
+      const emitRowCap = (p0: THREE.Vector3, n0: THREE.Vector3, p1: THREE.Vector3, n1: THREE.Vector3, edgeNormalY: number) => {
+        const wallN = new THREE.Vector3(0, edgeNormalY, 0);
+        cellColor.copy(color).multiplyScalar(0.86);
+        const c0 = pushVertex(tmpP.copy(p0).addScaledVector(n0, halfT), wallN, au0, av0, cellColor);
+        const c1 = pushVertex(tmpP.copy(p0).addScaledVector(n0, -halfT), wallN, au1, av1, cellColor);
+        const c2 = pushVertex(tmpP.copy(p1).addScaledVector(n1, halfT), wallN, au2, av2, cellColor);
+        const c3 = pushVertex(tmpP.copy(p1).addScaledVector(n1, -halfT), wallN, au3, av3, cellColor);
+        if (edgeNormalY > 0) {
+          idxArr.push(c0, c2, c3, c0, c3, c1);
+        } else {
+          idxArr.push(c0, c3, c2, c0, c1, c3);
+        }
+      };
       if (j === 0) emitEdgeWall(b0P, b0N, t0P, t0N, -1);
       if (j === count - 1) emitEdgeWall(b1P, b1N, t1P, t1N, 1);
+      if (isSingle || r === 1) emitRowCap(b0P, b0N, b1P, b1N, -1);
+      if (isSingle || r === rowCount - 1) emitRowCap(t0P, t0N, t1P, t1N, 1);
     }
   }
 
@@ -1097,14 +1112,18 @@ export class CrochetScene3D {
       return;
     }
 
+    const isHorizontal = solvedHead.orientation === 'horizontal';
     const baseY = region ? region.startY : 0;
     const regionH = region ? Math.max(0.5, region.endY - region.startY) : solvedHead.height;
     const regionR = region ? Math.max(0.4, region.maxRadius) : solvedHead.maxRadius;
+    const headLatR = isHorizontal
+      ? Math.max(0.5, solvedHead.lateralRadius || solvedHead.height * 0.5)
+      : regionR;
 
     const isRealistic = eyeStyle === 'realista';
     const eyeRadius = isRealistic
-      ? Math.max(0.18, regionR * 0.132)
-      : Math.max(0.22, regionR * 0.175);
+      ? Math.max(0.18, headLatR * 0.132)
+      : Math.max(0.22, headLatR * 0.175);
 
     const eyeGeo = new THREE.SphereGeometry(eyeRadius, 24, 20);
     const socketGeo = new THREE.TorusGeometry(eyeRadius * 1.02, eyeRadius * 0.1, 8, 22);
@@ -1133,7 +1152,6 @@ export class CrochetScene3D {
       Math.PI * 0.72
     );
 
-    const isHorizontal = solvedHead.orientation === 'horizontal';
     let eyeY = baseY + regionH * (isRealistic ? 0.5 : 0.49);
     const eyeSpreadX = regionR * (isRealistic ? 0.44 : 0.46);
 
@@ -1150,29 +1168,64 @@ export class CrochetScene3D {
       let anchorNorm: THREE.Vector3;
 
       if (isHorizontal) {
-        // Sample skull node on upper-front brow ridge matching eyeRowRange (or ~42% behind snout tip)
-        let targetZ = solvedHead.centroidZ + regionR * 0.22;
-        if (eyeRowRange && solvedHead.ringAvgZ.length > 0) {
-          const i1 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, eyeRowRange[0] - 1));
-          const i2 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, eyeRowRange[1] - 1));
-          targetZ = (solvedHead.ringAvgZ[i1] + solvedHead.ringAvgZ[i2]) * 0.5;
+        // Sample skull node on forward-facing brow slope strictly around eyeRowRange rings
+        const ringCount = solvedHead.rings.length;
+        const targetRingIdx =
+          ringCount >= 3
+            ? Math.max(
+                1,
+                Math.min(
+                  ringCount - 2,
+                  eyeRowRange
+                    ? Math.round((eyeRowRange[0] + eyeRowRange[1]) * 0.5) - 1
+                    : Math.round(ringCount * 0.42)
+                )
+              )
+            : 0;
+        const refRing = solvedHead.rings[targetRingIdx];
+        let rMinY = Infinity;
+        let rMaxY = -Infinity;
+        let rHalfW = 0.25;
+        if (refRing) {
+          for (let j = 0; j < refRing.count; j += 1) {
+            const idx = refRing.nodeStart + j;
+            const px = solvedHead.positions[idx * 3];
+            const py = solvedHead.positions[idx * 3 + 1];
+            if (py < rMinY) rMinY = py;
+            if (py > rMaxY) rMaxY = py;
+            const ax = Math.abs(px - solvedHead.centroidX);
+            if (ax > rHalfW) rHalfW = ax;
+          }
+        } else {
+          rMinY = 0;
+          rMaxY = solvedHead.height;
+          rHalfW = headLatR;
         }
-        const targetX = side * regionR * 0.36;
-        const targetY = solvedHead.height * 0.58;
-        let bestIdx = 0;
+        const midY = (rMinY + rMaxY) * 0.5;
+        const halfH = Math.max(0.25, (rMaxY - rMinY) * 0.5);
+        const targetX = solvedHead.centroidX + side * rHalfW * 0.68;
+        const upperMinY = midY + halfH * 0.25;
+        const targetZ = solvedHead.ringAvgZ[targetRingIdx] ?? solvedHead.centroidZ;
+
+        const rStart = Math.max(0, targetRingIdx - 1);
+        const rEnd = Math.min(ringCount - 1, targetRingIdx + 1);
+        let bestIdx = refRing ? refRing.nodeStart : 0;
         let bestDistSq = Infinity;
-        for (let i = 0; i < solvedHead.nodeCount; i += 1) {
-          const px = solvedHead.positions[i * 3];
-          const py = solvedHead.positions[i * 3 + 1];
-          const pz = solvedHead.positions[i * 3 + 2];
-          if (px * side < 0 || py < solvedHead.height * 0.42) continue;
-          const dx = px - targetX;
-          const dy = (py - targetY) * 0.7;
-          const dz = pz - targetZ;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < bestDistSq) {
-            bestDistSq = d2;
-            bestIdx = i;
+        for (let rIdx = rStart; rIdx <= rEnd; rIdx += 1) {
+          const rr = solvedHead.rings[rIdx];
+          for (let j = 0; j < rr.count; j += 1) {
+            const idx = rr.nodeStart + j;
+            const px = solvedHead.positions[idx * 3];
+            const py = solvedHead.positions[idx * 3 + 1];
+            const pz = solvedHead.positions[idx * 3 + 2];
+            if ((px - solvedHead.centroidX) * side < 0 || py < upperMinY) continue;
+            const dx = px - targetX;
+            const dz = pz - targetZ;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < bestDistSq) {
+              bestDistSq = d2;
+              bestIdx = idx;
+            }
           }
         }
         anchorPos = new THREE.Vector3(
@@ -1185,7 +1238,7 @@ export class CrochetScene3D {
           solvedHead.normals[bestIdx * 3 + 1],
           solvedHead.normals[bestIdx * 3 + 2]
         )
-          .lerp(new THREE.Vector3(side * 0.24, 0.22, 0.94), 0.55)
+          .lerp(new THREE.Vector3(side * 0.26, 0.14, 0.95), 0.72)
           .normalize();
       } else {
         const targetAz = Math.asin(Math.min(0.82, eyeSpreadX / Math.max(0.5, regionR)));
@@ -1195,9 +1248,8 @@ export class CrochetScene3D {
       }
 
       const eyeGroup = new THREE.Group();
-      eyeGroup.position
-        .copy(anchorPos)
-        .addScaledVector(anchorNorm, eyeRadius * (isRealistic ? 0.14 : 0.24));
+      const eyeOffset = isHorizontal ? -eyeRadius * 0.22 : eyeRadius * (isRealistic ? 0.14 : 0.24);
+      eyeGroup.position.copy(anchorPos).addScaledVector(anchorNorm, eyeOffset);
       const q = new THREE.Quaternion().setFromUnitVectors(
         new THREE.Vector3(0, 0, 1),
         anchorNorm
@@ -1262,39 +1314,63 @@ export class CrochetScene3D {
     const isHorizontal = solvedHead.orientation === 'horizontal';
     if (!piece.noseRowRange && !isHorizontal) return;
 
-    const rScale = Math.max(0.24, solvedHead.maxRadius * 0.16);
+    const headLatR = isHorizontal
+      ? Math.max(0.5, solvedHead.lateralRadius || solvedHead.height * 0.5)
+      : solvedHead.maxRadius;
+    const rScale = Math.max(0.2, headLatR * 0.16);
     let anchorPos: THREE.Vector3;
     let anchorNorm: THREE.Vector3;
 
     if (isHorizontal) {
-      let targetZ = -Infinity;
-      for (let r = 0; r < Math.min(4, solvedHead.ringAvgZ.length); r += 1) {
-        if (solvedHead.ringAvgZ[r] > targetZ) targetZ = solvedHead.ringAvgZ[r];
+      const ringCount = solvedHead.rings.length;
+      const targetRingIdx =
+        ringCount >= 3
+          ? Math.max(
+              0,
+              Math.min(
+                ringCount - 2,
+                piece.noseRowRange
+                  ? Math.round((piece.noseRowRange[0] + piece.noseRowRange[1]) * 0.5) - 1
+                  : Math.min(2, ringCount - 1)
+              )
+            )
+          : 0;
+      const snoutRing = solvedHead.rings[targetRingIdx];
+      let sMinY = Infinity;
+      let sMaxY = -Infinity;
+      if (snoutRing) {
+        for (let j = 0; j < snoutRing.count; j += 1) {
+          const py = solvedHead.positions[(snoutRing.nodeStart + j) * 3 + 1];
+          if (py < sMinY) sMinY = py;
+          if (py > sMaxY) sMaxY = py;
+        }
+      } else {
+        sMinY = 0;
+        sMaxY = solvedHead.height;
       }
-      if (piece.noseRowRange && solvedHead.ringAvgZ.length > 0) {
-        const i1 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, piece.noseRowRange[0] - 1));
-        const i2 = Math.max(0, Math.min(solvedHead.ringAvgZ.length - 1, piece.noseRowRange[1] - 1));
-        targetZ = Math.max(targetZ * 0.92, (solvedHead.ringAvgZ[i1] + solvedHead.ringAvgZ[i2]) * 0.5);
-      }
-      // Find frontmost snout tip node near midline
+      const snoutMidY = (sMinY + sMaxY) * 0.5;
+      const snoutHalfH = Math.max(0.2, (sMaxY - sMinY) * 0.5);
+      const targetY = snoutMidY + snoutHalfH * 0.18;
+
+      // Pick frontmost midline node near snout tip height
       let bestIdx = 0;
       let bestScore = -Infinity;
       for (let i = 0; i < solvedHead.nodeCount; i += 1) {
-        const px = solvedHead.positions[i * 3];
+        const px = solvedHead.positions[i * 3] - solvedHead.centroidX;
         const py = solvedHead.positions[i * 3 + 1];
         const pz = solvedHead.positions[i * 3 + 2];
-        const score = pz - Math.abs(px) * 1.4 - Math.abs(py - solvedHead.height * 0.44) * 0.6;
+        const score = pz - Math.abs(px) * 1.6 - Math.abs(py - targetY) * 1.1;
         if (score > bestScore) {
           bestScore = score;
           bestIdx = i;
         }
       }
       anchorPos = new THREE.Vector3(
-        solvedHead.positions[bestIdx * 3] * 0.25,
-        solvedHead.positions[bestIdx * 3 + 1] + rScale * 0.18,
-        Math.max(solvedHead.positions[bestIdx * 3 + 2], targetZ * 0.95)
+        solvedHead.centroidX + (solvedHead.positions[bestIdx * 3] - solvedHead.centroidX) * 0.18,
+        solvedHead.positions[bestIdx * 3 + 1],
+        solvedHead.positions[bestIdx * 3 + 2]
       );
-      anchorNorm = new THREE.Vector3(0, 0.12, 0.99).normalize();
+      anchorNorm = new THREE.Vector3(0, 0.08, 0.997).normalize();
     } else {
       let noseY = solvedHead.height * 0.42;
       if (piece.noseRowRange && solvedHead.ringAvgY.length > 0) {
@@ -1308,25 +1384,51 @@ export class CrochetScene3D {
     }
 
     const noseGroup = new THREE.Group();
-    noseGroup.position.copy(anchorPos).addScaledVector(anchorNorm, rScale * 0.22);
+    noseGroup.position.copy(anchorPos).addScaledVector(anchorNorm, rScale * 0.08);
     noseGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), anchorNorm);
 
+    const noseColor = new THREE.Color(piece.noseColorHex ?? '#3A2318');
     const noseMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(piece.noseColorHex ?? '#16161A'),
-      roughness: 0.16,
-      metalness: 0.05,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.14,
+      color: noseColor,
+      roughness: 0.32,
+      metalness: 0.04,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.28,
     });
     const noseGeo = new THREE.SphereGeometry(rScale, 20, 16);
     const noseMesh = new THREE.Mesh(noseGeo, noseMat);
-    noseMesh.scale.set(1.28, 0.92, 0.78);
+    noseMesh.scale.set(1.42, 0.88, 0.64);
     noseMesh.castShadow = true;
     noseGroup.add(noseMesh);
 
-    const shineGeo = new THREE.SphereGeometry(rScale * 0.2, 8, 8);
+    // 2 tiny recessed nostrils for realistic sculpted safety-nose silhouette
+    const nostrilMat = new THREE.MeshStandardMaterial({
+      color: noseColor.clone().multiplyScalar(0.32),
+      roughness: 0.85,
+    });
+    const nostrilGeo = new THREE.SphereGeometry(rScale * 0.14, 8, 8);
+    for (const side of [-1, 1] as const) {
+      const nostril = new THREE.Mesh(nostrilGeo, nostrilMat);
+      nostril.position.set(side * rScale * 0.42, -rScale * 0.06, rScale * 0.58);
+      nostril.scale.set(0.85, 1.15, 0.45);
+      noseGroup.add(nostril);
+    }
+
+    // Subtle dark embroidered vertical philtrum line extending down from below the nose
+    const philtrumMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#231610'),
+      roughness: 0.92,
+    });
+    const philtrumLen = rScale * 0.78;
+    const philtrumGeo = new THREE.CylinderGeometry(0.024, 0.024, philtrumLen, 6);
+    const philtrum = new THREE.Mesh(philtrumGeo, philtrumMat);
+    philtrum.position.set(0, -rScale * 0.84 - philtrumLen * 0.28, rScale * 0.14);
+    philtrum.rotation.x = 0.26;
+    noseGroup.add(philtrum);
+
+    const shineGeo = new THREE.SphereGeometry(rScale * 0.15, 8, 8);
     const shine = new THREE.Mesh(shineGeo, this.catchlightMaterial);
-    shine.position.set(rScale * 0.3, rScale * 0.24, rScale * 0.68);
+    shine.position.set(rScale * 0.28, rScale * 0.26, rScale * 0.58);
     noseGroup.add(shine);
 
     noseGroup.applyMatrix4(headMatrix);
@@ -2232,11 +2334,11 @@ export class CrochetScene3D {
               0.65,
               Math.hypot(lowerSurf.pos.x - pFull.centroidX, lowerSurf.pos.z - pFull.centroidZ)
             );
+            const isChunkyHind = entry.full.height <= entry.full.maxRadius * 1.8;
             // Separate seated hind paws respecting their real outer radius so they never collide at belly center
-            const sepAz = Math.max(
-              0.54,
-              Math.min(1.02, (entry.full.maxRadius * 1.18) / lowerR)
-            );
+            const sepAz = isChunkyHind
+              ? Math.max(0.76, Math.min(1.12, (entry.full.maxRadius * 1.32) / lowerR))
+              : Math.max(0.54, Math.min(1.02, (entry.full.maxRadius * 1.18) / lowerR));
             const placements: Array<{ sx: number; sz: number; yaw: number }> =
               qty === 1
                 ? [{ sx: 0, sz: 1, yaw: 0 }]
@@ -2264,9 +2366,10 @@ export class CrochetScene3D {
                 0,
                 heelSurf.pos.z - pFull.centroidZ
               ).normalize();
+              const sinkFrac = isChunkyHind ? Math.max(0.38, conn.insertDepth * 0.72) : Math.max(0.18, conn.insertDepth * 0.65);
               const heelLocal = heelSurf.pos
                 .clone()
-                .addScaledVector(outH, -entry.full.height * Math.max(0.18, conn.insertDepth * 0.65));
+                .addScaledVector(outH, -entry.full.height * sinkFrac);
               const pRef = pLocalToWorld(heelLocal);
               const anchorWorld = new THREE.Vector3(pRef.x, halfThick + 0.01, pRef.z);
               const quat = new THREE.Quaternion().setFromEuler(
@@ -2367,29 +2470,32 @@ export class CrochetScene3D {
           continue;
         }
 
-        // ZONE: frente-abajo (Seated quadruped front legs planted forward on table)
+        // ZONE: frente-abajo (Seated quadruped front legs hugging side-front chest & planted on table)
         if (conn.zone === 'frente-abajo') {
           const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 1 ? [0] : [-1, 1];
           const attachLocalY = Math.max(
-            entry.full.height * 0.72,
+            entry.full.height * 0.68,
             Math.min(pEffectiveH * 0.78, conn.heightRatio * pEffectiveH)
           );
           for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
             const side = sides[sIdx];
-            const az = side * 0.42;
+            const az = side * 0.58;
             const surf = this.sampleParentSurface(pFull, attachLocalY, az);
             const worldSurf = pLocalToWorld(surf.pos);
-            // Compute floor-contacting tilt so front paws rest neatly on y = 0 ahead of chest
-            const targetFootX = worldSurf.x + side * entry.full.maxRadius * 0.3;
-            const targetFootZ = worldSurf.z + Math.max(0.85, entry.full.height * 0.32);
-            const shoulderWorld = new THREE.Vector3(
-              worldSurf.x,
-              Math.max(entry.full.height * 0.85, Math.min(worldSurf.y, entry.full.height * 0.98)),
-              worldSurf.z - 0.18
+            const worldNorm = pNormToWorld(surf.norm);
+            const shoulderWorld = worldSurf
+              .clone()
+              .addScaledVector(worldNorm, -entry.full.maxRadius * 0.38);
+            shoulderWorld.y = Math.max(
+              entry.full.height * 0.72,
+              Math.min(worldSurf.y, entry.full.height * 0.96)
             );
+            // Aim paw gently inward & forward onto table y = 0 so front legs hug the chest organically
+            const targetFootX = worldSurf.x - side * entry.full.maxRadius * 0.12;
+            const targetFootZ = worldSurf.z + Math.max(0.55, entry.full.height * 0.22);
             const legVec = new THREE.Vector3(
               targetFootX - shoulderWorld.x,
-              Math.max(0.05, entry.full.maxRadius * 0.25) - shoulderWorld.y,
+              Math.max(0.06, entry.full.maxRadius * 0.24) - shoulderWorld.y,
               targetFootZ - shoulderWorld.z
             ).normalize();
             const quat = new THREE.Quaternion().setFromUnitVectors(
@@ -2508,10 +2614,15 @@ export class CrochetScene3D {
             continue;
           }
 
-          const attachWorld = pLocalToWorld(new THREE.Vector3(0, childBottomLocalY, 0));
+          const isHorizChild = entry.full.orientation === 'horizontal';
+          const attachLocalY = isHorizChild
+            ? localTopY - Math.max(neckLength * conn.insertDepth, entry.full.height * 0.22)
+            : childBottomLocalY;
+          const attachLocalZ = isHorizChild ? entry.full.height * 0.16 : 0;
+          const attachWorld = pLocalToWorld(new THREE.Vector3(0, attachLocalY, attachLocalZ));
           const cMat = makeTransform(
             [attachWorld.x, attachWorld.y, attachWorld.z],
-            [0, 0, degToRad(conn.angleDeg)]
+            [isHorizChild ? 0.1 : 0, 0, degToRad(conn.angleDeg)]
           );
           worldMatricesById.set(conn.pieceId, cMat);
           this.appendSolvedPiece(entry.built, cMat, options.renderMode);
@@ -2603,31 +2714,88 @@ export class CrochetScene3D {
           const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [0];
           const isHorizHead = pFull.orientation === 'horizontal';
           const isEar = conn.role === 'ear' || conn.shapeMode === 'filas';
+          const parentLatR = isHorizHead
+            ? Math.max(0.5, pFull.lateralRadius || pFull.height * 0.5)
+            : pFull.maxRadius;
+
           for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
             const side = sides[sIdx];
-            const xOffset = side * pFull.maxRadius * (isEar ? 0.62 : 0.34);
-            const az =
-              side === 0 ? 0 : Math.asin(Math.min(0.85, Math.abs(xOffset) / Math.max(0.4, pFull.maxRadius))) * side;
-            const surf = this.sampleParentSurface(pFull, targetLocalY, az);
-            const crownZ = isHorizHead ? pFull.centroidZ - pFull.maxRadius * 0.22 : -0.06;
-            const crownLocal = new THREE.Vector3(
-              xOffset,
-              Math.max(surf.pos.y, pFull.height * (isHorizHead ? 0.84 : isEar ? 0.86 : 0.91)),
-              crownZ
-            );
+            let crownLocal: THREE.Vector3;
+
+            if (isHorizHead) {
+              // Find closest actual skull surface node so ears always sit 100% flush with zero floating gap
+              const targetX = pFull.centroidX + side * parentLatR * (isEar ? 0.72 : 0.34);
+              const targetY = pFull.height * (isEar ? 0.88 : 0.9);
+              const targetZ = pFull.centroidZ - parentLatR * 0.24;
+              let bestIdx = 0;
+              let bestDistSq = Infinity;
+              for (let i = 0; i < pFull.nodeCount; i += 1) {
+                const px = pFull.positions[i * 3];
+                const py = pFull.positions[i * 3 + 1];
+                const pz = pFull.positions[i * 3 + 2];
+                if (side !== 0 && (px - pFull.centroidX) * side < 0) continue;
+                const dx = px - targetX;
+                const dy = py - targetY;
+                const dz = pz - targetZ;
+                const d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestDistSq) {
+                  bestDistSq = d2;
+                  bestIdx = i;
+                }
+              }
+              crownLocal = new THREE.Vector3(
+                pFull.positions[bestIdx * 3],
+                pFull.positions[bestIdx * 3 + 1],
+                pFull.positions[bestIdx * 3 + 2]
+              );
+            } else {
+              const xOffset = side * parentLatR * (isEar ? 0.62 : 0.34);
+              const az =
+                side === 0
+                  ? 0
+                  : Math.asin(Math.min(0.85, Math.abs(xOffset) / Math.max(0.4, parentLatR))) * side;
+              const surf = this.sampleParentSurface(pFull, targetLocalY, az);
+              crownLocal = new THREE.Vector3(
+                xOffset,
+                Math.max(surf.pos.y, pFull.height * (isEar ? 0.86 : 0.91)),
+                -0.06
+              );
+            }
+
             const worldSurf = pLocalToWorld(crownLocal);
-            const sink = entry.full.height * conn.insertDepth * 0.38;
+            const sink = entry.full.height * conn.insertDepth * (isHorizHead ? 0.42 : 0.38);
             const anchorWorld = worldSurf.clone().add(new THREE.Vector3(0, -sink, 0));
 
             let cMat: THREE.Matrix4;
-            if (conn.shapeMode === 'filas') {
-              // Flat triangular open-row ears attach along their wide base [0, height, 0] fanning outward & slightly forward
-              const rot: [number, number, number] = [
-                isHorizHead ? 0.22 : 0.08,
-                -side * 0.16,
-                side * (Math.PI - degToRad(conn.angleDeg || 38)),
-              ];
-              cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            if (conn.shapeMode === 'filas' && entry.full.rings.length > 0) {
+              const firstCount = entry.full.rings[0].count;
+              const lastCount = entry.full.rings[entry.full.rings.length - 1].count;
+              const rawAngle = Math.abs(conn.angleDeg || 35);
+              if (firstCount > lastCount) {
+                // Wide base at row 0 -> narrow tip at last row: pivot at [0,0,0], tip extends +Y
+                const rot: [number, number, number] = [
+                  isHorizHead ? 0.18 : 0.08,
+                  -side * 0.22,
+                  -side * degToRad(rawAngle),
+                ];
+                cMat = makeAnchoredTransform(anchorWorld, rot, [0, 0, 0]);
+              } else {
+                // Narrow start at row 0 -> wide rounded flap at last row (e.g. Pitbull PDF ear): pivot at top edge [0,H,0]
+                const isFloppy = rawAngle >= 45;
+                const foldRad = isFloppy
+                  ? degToRad(Math.min(62, Math.max(30, rawAngle - 16)))
+                  : degToRad(Math.min(34, rawAngle));
+                const rot: [number, number, number] = [
+                  isHorizHead ? (isFloppy ? 0.24 : 0.14) : 0.08,
+                  -side * (isFloppy ? 0.34 : 0.28),
+                  isFloppy ? side * foldRad : side * (Math.PI - foldRad),
+                ];
+                cMat = makeAnchoredTransform(
+                  isFloppy ? worldSurf.clone().add(new THREE.Vector3(0, 0.06, 0)) : anchorWorld,
+                  rot,
+                  [0, entry.full.height, 0]
+                );
+              }
             } else {
               const rot: [number, number, number] = [
                 -0.06,

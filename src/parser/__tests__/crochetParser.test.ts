@@ -435,4 +435,27 @@ carr 3: ([1pb, 1pbo])×3, 4pb, 1 cad y gire (10)`;
     expect(r3.producedCount).toBe(10);
     expect(r3.stitches.filter((s) => s.bodyType === 'bobble')).toHaveLength(3);
   });
+
+  it('soporta sintaxis real PDF: 6pb en am, (1pb, 1aum) 6x - (18), [1pb, 1pbo] 2x, - (3carr) y mpa', () => {
+    const pattern = `CABEZA
+Color: café
+carr 1. 6pb en am - (6)
+carr 2. 6aum - (12)
+carr 3. (1pb, 1aum) 6x - (18)
+carr 4-6. 18pb - (3carr)
+carr 7. 2pb, [1pb, 1pbo] 2x, 2mpa, 12pb - (20)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[0].rounds).toHaveLength(7);
+    expect(parsed.pieces[0].rounds[0].isMagicRing).toBe(true);
+    expect(parsed.pieces[0].rounds[0].producedCount).toBe(6);
+    expect(parsed.pieces[0].rounds[2].producedCount).toBe(18);
+    expect(parsed.pieces[0].rounds[6].consumedCount).toBe(18);
+    expect(parsed.pieces[0].rounds[6].producedCount).toBe(20);
+    expect(parsed.pieces[0].rounds[6].stitches.filter((s) => s.bodyType === 'bobble')).toHaveLength(2);
+    expect(parsed.pieces[0].rounds[6].stitches.filter((s) => s.bodyType === 'pma')).toHaveLength(2);
+
+    const light = parseCrochetPattern(`A\nColor: gris claro\n1v: am de 6pb (6)`, DEFAULT_YARN_PALETTE);
+    expect(light.pieces[0].rounds[0].colorHex).toBe('#B2B7C0');
+  });
 });
