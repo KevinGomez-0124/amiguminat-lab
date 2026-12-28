@@ -1188,7 +1188,8 @@ export class CrochetScene3D {
     headTotalRounds: number,
     eyeStyle: EyeStyle = 'realista',
     region?: { startY: number; endY: number; maxRadius: number } | null,
-    eyeRowRange?: [number, number] | null
+    eyeRowRange?: [number, number] | null,
+    eyebrowColorHex?: string | null
   ) {
     if (
       headTotalRounds === 0 ||
@@ -1330,6 +1331,53 @@ export class CrochetScene3D {
         const anchor = this.sampleParentSurface(solvedHead, eyeY, side * targetAz);
         anchorPos = anchor.pos;
         anchorNorm = anchor.norm;
+
+        if (eyebrowColorHex) {
+          const outDist = Math.max(0.032, eyeRadius * 0.14);
+          const sIn = this.sampleParentSurface(
+            solvedHead,
+            eyeY + eyeRadius * 1.98,
+            side * (targetAz - 0.15)
+          );
+          const sMid = this.sampleParentSurface(
+            solvedHead,
+            eyeY + eyeRadius * 2.25,
+            side * (targetAz + 0.01)
+          );
+          const sOut = this.sampleParentSurface(
+            solvedHead,
+            eyeY + eyeRadius * 1.92,
+            side * (targetAz + 0.17)
+          );
+          const pIn = sIn.pos.clone().addScaledVector(sIn.norm, outDist);
+          const pMid = sMid.pos.clone().addScaledVector(sMid.norm, outDist);
+          const pOut = sOut.pos.clone().addScaledVector(sOut.norm, outDist);
+          // Apply gentle explicit brow arch independent of discrete ring spacing
+          const baseBrowY = (pIn.y + pOut.y) * 0.5;
+          pIn.y = baseBrowY - eyeRadius * 0.04;
+          pOut.y = baseBrowY - eyeRadius * 0.1;
+          pMid.y = Math.max(pMid.y, baseBrowY + eyeRadius * 0.28);
+
+          const browR = Math.max(0.026, eyeRadius * 0.13);
+          const browMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(eyebrowColorHex),
+            roughness: 0.9,
+          });
+          const browCurve = new THREE.CatmullRomCurve3([pIn, pMid, pOut]);
+          const browMesh = new THREE.Mesh(
+            new THREE.TubeGeometry(browCurve, 14, browR, 8, false),
+            browMat
+          );
+          browMesh.castShadow = true;
+          group.add(browMesh);
+
+          const browCapGeo = new THREE.SphereGeometry(browR, 8, 8);
+          for (const endPt of [pIn, pOut]) {
+            const cap = new THREE.Mesh(browCapGeo, browMat);
+            cap.position.copy(endPt);
+            group.add(cap);
+          }
+        }
       }
 
       const eyeGroup = new THREE.Group();
@@ -1397,7 +1445,7 @@ export class CrochetScene3D {
   ) {
     if (visibleRounds < Math.max(2, Math.floor(piece.rounds.length * 0.35))) return;
     const isHorizontal = solvedHead.orientation === 'horizontal';
-    if (!piece.noseRowRange && !isHorizontal) return;
+    if (!piece.noseRowRange && !piece.noseColorHex && !isHorizontal) return;
 
     const headLatR = isHorizontal
       ? Math.max(0.5, solvedHead.lateralRadius || solvedHead.height * 0.5)
@@ -1518,6 +1566,144 @@ export class CrochetScene3D {
 
     noseGroup.applyMatrix4(headMatrix);
     this.contentGroup.add(noseGroup);
+  }
+
+  private addSnoutDetails(
+    snoutMatrix: THREE.Matrix4,
+    solvedSnout: SolvedPiece,
+    piece: ParsedPiece,
+    outDir: THREE.Vector3,
+    visibleRounds: number
+  ) {
+    if (visibleRounds < Math.max(1, Math.floor(piece.rounds.length * 0.4))) return;
+
+    const tipWorld = new THREE.Vector3(
+      solvedSnout.centroidX,
+      0,
+      solvedSnout.centroidZ
+    ).applyMatrix4(snoutMatrix);
+
+    const fwd = outDir.clone().normalize();
+    const up = new THREE.Vector3(0, 1, 0).addScaledVector(fwd, -fwd.y);
+    if (up.lengthSq() < 1e-4) {
+      up.set(0, 0, 1);
+    } else {
+      up.normalize();
+    }
+    const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+    const snoutR = Math.max(0.32, solvedSnout.maxRadius);
+
+    if (piece.noseColorHex || piece.noseRowRange) {
+      const noseR = Math.max(0.16, snoutR * 0.31);
+      const noseColor = new THREE.Color(piece.noseColorHex ?? '#1A1A1D');
+      const noseMat = new THREE.MeshPhysicalMaterial({
+        color: noseColor,
+        roughness: 0.48,
+        metalness: 0.02,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.45,
+      });
+      const noseGeo = new THREE.SphereGeometry(noseR, 20, 16);
+      const noseMesh = new THREE.Mesh(noseGeo, noseMat);
+      noseMesh.scale.set(1.42, 0.94, 0.62);
+      noseMesh.castShadow = true;
+
+      const noseGroup = new THREE.Group();
+      noseGroup.position
+        .copy(tipWorld)
+        .addScaledVector(up, snoutR * 0.24)
+        .addScaledVector(fwd, noseR * 0.28);
+      const lookDir = fwd.clone().addScaledVector(up, 0.14).normalize();
+      noseGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), lookDir);
+      noseGroup.add(noseMesh);
+
+      const shineGeo = new THREE.SphereGeometry(noseR * 0.14, 8, 8);
+      const shine = new THREE.Mesh(shineGeo, this.catchlightMaterial);
+      shine.position.set(noseR * 0.26, noseR * 0.24, noseR * 0.56);
+      noseGroup.add(shine);
+
+      this.contentGroup.add(noseGroup);
+    }
+
+    if (piece.mouthColorHex) {
+      const mouthR = Math.max(0.022, snoutR * 0.036);
+      const mouthMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(piece.mouthColorHex),
+        roughness: 0.88,
+      });
+      const mL = tipWorld
+        .clone()
+        .addScaledVector(up, -snoutR * 0.14)
+        .addScaledVector(right, -snoutR * 0.22);
+      const mC = tipWorld
+        .clone()
+        .addScaledVector(up, -snoutR * 0.24)
+        .addScaledVector(fwd, snoutR * 0.045);
+      const mR = tipWorld
+        .clone()
+        .addScaledVector(up, -snoutR * 0.14)
+        .addScaledVector(right, snoutR * 0.22);
+      const curve = new THREE.CatmullRomCurve3([mL, mC, mR]);
+      const mouthMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, mouthR, 8, false), mouthMat);
+      mouthMesh.castShadow = true;
+      this.contentGroup.add(mouthMesh);
+
+      const capGeo = new THREE.SphereGeometry(mouthR, 8, 8);
+      for (const endPt of [mL, mR]) {
+        const cap = new THREE.Mesh(capGeo, mouthMat);
+        cap.position.copy(endPt);
+        this.contentGroup.add(cap);
+      }
+    }
+  }
+
+  private addHeadMouth(
+    headMatrix: THREE.Matrix4,
+    solvedHead: SolvedPiece,
+    piece: ParsedPiece,
+    visibleRounds: number,
+    region?: { startY: number; endY: number; maxRadius: number } | null
+  ) {
+    if (!piece.mouthColorHex || solvedHead.orientation === 'horizontal') return;
+    if (visibleRounds < Math.max(2, Math.floor(piece.rounds.length * 0.45))) return;
+
+    const baseY = region ? region.startY : 0;
+    const regionH = region ? Math.max(0.5, region.endY - region.startY) : solvedHead.height;
+    const regionR = region ? Math.max(0.4, region.maxRadius) : solvedHead.maxRadius;
+    const eyeRadius = Math.max(0.18, regionR * 0.132);
+    let eyeY = baseY + regionH * 0.5;
+    if (piece.eyeRowRange && solvedHead.ringAvgY.length > 0) {
+      const i1 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, piece.eyeRowRange[0] - 1));
+      const i2 = Math.max(0, Math.min(solvedHead.ringAvgY.length - 1, piece.eyeRowRange[1] - 1));
+      const rawRowY = (solvedHead.ringAvgY[i1] + solvedHead.ringAvgY[i2]) * 0.5;
+      eyeY = Math.max(baseY + regionH * 0.22, Math.min(baseY + regionH * 0.82, rawRowY));
+    }
+
+    const mouthY = Math.max(baseY + regionH * 0.14, eyeY - eyeRadius * 2.1);
+    const outDist = Math.max(0.06, eyeRadius * 0.25);
+    const sL = this.sampleParentSurface(solvedHead, mouthY + eyeRadius * 0.24, -0.14);
+    const sC = this.sampleParentSurface(solvedHead, mouthY, 0);
+    const sR = this.sampleParentSurface(solvedHead, mouthY + eyeRadius * 0.24, 0.14);
+    const pL = sL.pos.clone().addScaledVector(sL.norm, outDist);
+    const pC = sC.pos.clone().addScaledVector(sC.norm, outDist);
+    const pR = sR.pos.clone().addScaledVector(sR.norm, outDist);
+
+    const group = new THREE.Group();
+    const mouthR = Math.max(0.026, eyeRadius * 0.15);
+    const mouthMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(piece.mouthColorHex),
+      roughness: 0.88,
+    });
+    const curve = new THREE.CatmullRomCurve3([pL, pC, pR]);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, mouthR, 8, false), mouthMat));
+    const capGeo = new THREE.SphereGeometry(mouthR, 8, 8);
+    for (const endPt of [pL, pR]) {
+      const cap = new THREE.Mesh(capGeo, mouthMat);
+      cap.position.copy(endPt);
+      group.add(cap);
+    }
+    group.applyMatrix4(headMatrix);
+    this.contentGroup.add(group);
   }
 
   private addFloralCrown(
@@ -2340,9 +2526,25 @@ export class CrochetScene3D {
             piece.rounds.length,
             options.eyeStyle,
             fullSolved.headRegion,
-            piece.eyeRowRange
+            piece.eyeRowRange,
+            piece.eyebrowColorHex
           );
           this.addSafetyNose(identity, fullSolved, piece, visibleRounds.length);
+          if (piece.mouthColorHex) {
+            this.addHeadMouth(identity, fullSolved, piece, visibleRounds.length, fullSolved.headRegion);
+          }
+        } else if (
+          node?.role === 'snout' &&
+          (piece.noseColorHex || piece.noseRowRange || piece.mouthColorHex)
+        ) {
+          const fullSolved = this.getSolvedPiece(piece, piece.rounds, options.stitchStyle, shapeMode);
+          this.addSnoutDetails(
+            identity,
+            fullSolved,
+            piece,
+            new THREE.Vector3(0, -1, 0),
+            visibleRounds.length
+          );
         }
       }
     } else {
@@ -2493,6 +2695,9 @@ export class CrochetScene3D {
             const hasGlasses = graph.nodes.some(
               (n) => n.parentId === conn.pieceId && n.shapeMode === 'gafas'
             );
+            const hasChildSnout = graph.nodes.some(
+              (n) => n.parentId === conn.pieceId && n.role === 'snout'
+            );
             if (
               options.showEyes &&
               !hasGlasses &&
@@ -2507,9 +2712,13 @@ export class CrochetScene3D {
                 entry.piece.rounds.length,
                 options.eyeStyle,
                 entry.full.headRegion,
-                entry.piece.eyeRowRange
+                entry.piece.eyeRowRange,
+                entry.piece.eyebrowColorHex
               );
               this.addSafetyNose(qMat, entry.full, entry.piece, entry.visibleCount);
+              if (entry.piece.mouthColorHex && !hasChildSnout) {
+                this.addHeadMouth(qMat, entry.full, entry.piece, entry.visibleCount, entry.full.headRegion);
+              }
             }
           }
           continue;
@@ -2901,6 +3110,9 @@ export class CrochetScene3D {
           const hasGlasses = graph.nodes.some(
             (n) => n.parentId === conn.pieceId && n.shapeMode === 'gafas'
           );
+          const hasChildSnout = graph.nodes.some(
+            (n) => n.parentId === conn.pieceId && n.role === 'snout'
+          );
           if (options.showEyes && conn.role === 'head' && !hasGlasses) {
             this.addSafetyEyes(
               cMat,
@@ -2909,9 +3121,13 @@ export class CrochetScene3D {
               entry.piece.rounds.length,
               options.eyeStyle,
               entry.full.headRegion,
-              entry.piece.eyeRowRange
+              entry.piece.eyeRowRange,
+              entry.piece.eyebrowColorHex
             );
             this.addSafetyNose(cMat, entry.full, entry.piece, entry.visibleCount);
+            if (entry.piece.mouthColorHex && !hasChildSnout) {
+              this.addHeadMouth(cMat, entry.full, entry.piece, entry.visibleCount, entry.full.headRegion);
+            }
           }
 
           if (options.renderMode === 'connections') {
@@ -3032,6 +3248,7 @@ export class CrochetScene3D {
             const side = sides[sIdx];
             let crownLocal: THREE.Vector3;
 
+            let earNormLocal: THREE.Vector3 | null = null;
             if (isHorizHead) {
               // Find closest actual skull surface node so ears always sit 100% flush with zero floating gap
               const targetX = pFull.centroidX + side * parentLatR * (isEar ? 0.72 : 0.34);
@@ -3058,8 +3275,12 @@ export class CrochetScene3D {
                 pFull.positions[bestIdx * 3 + 1],
                 pFull.positions[bestIdx * 3 + 2]
               );
+            } else if (isEar) {
+              const surf = this.sampleParentSurface(pFull, targetLocalY, side * Math.PI * 0.5);
+              crownLocal = new THREE.Vector3(surf.pos.x, surf.pos.y, pFull.centroidZ - 0.04);
+              earNormLocal = surf.norm.clone();
             } else {
-              const xOffset = side * parentLatR * (isEar ? 0.62 : 0.34);
+              const xOffset = side * parentLatR * 0.34;
               const az =
                 side === 0
                   ? 0
@@ -3067,14 +3288,24 @@ export class CrochetScene3D {
               const surf = this.sampleParentSurface(pFull, targetLocalY, az);
               crownLocal = new THREE.Vector3(
                 xOffset,
-                Math.max(surf.pos.y, pFull.height * (isEar ? 0.86 : 0.91)),
+                Math.max(surf.pos.y, pFull.height * 0.91),
                 -0.06
               );
             }
 
             const worldSurf = pLocalToWorld(crownLocal);
-            const sink = entry.full.height * conn.insertDepth * (isHorizHead ? 0.42 : 0.38);
-            const anchorWorld = worldSurf.clone().add(new THREE.Vector3(0, -sink, 0));
+            let anchorWorld: THREE.Vector3;
+            if (!isHorizHead && isEar && earNormLocal) {
+              const worldNorm = pNormToWorld(earNormLocal);
+              const earSink = Math.min(
+                entry.full.height * conn.insertDepth * 0.28,
+                entry.full.maxRadius * 0.24
+              );
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -earSink);
+            } else {
+              const sink = entry.full.height * conn.insertDepth * (isHorizHead ? 0.42 : 0.38);
+              anchorWorld = worldSurf.clone().add(new THREE.Vector3(0, -sink, 0));
+            }
 
             let cMat: THREE.Matrix4;
             if (conn.shapeMode === 'filas' && entry.full.rings.length > 0) {
@@ -3263,6 +3494,9 @@ export class CrochetScene3D {
         const cMat = makeQuatAnchoredTransform(anchorWorld, quat, [0, entry.full.height, 0]);
         worldMatricesById.set(conn.pieceId, cMat);
         this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+        if (conn.role === 'snout' && (entry.piece.noseColorHex || entry.piece.noseRowRange || entry.piece.mouthColorHex)) {
+          this.addSnoutDetails(cMat, entry.full, entry.piece, outDir, entry.visibleCount);
+        }
 
         if (options.renderMode === 'connections') {
           this.addConnectionMarker(

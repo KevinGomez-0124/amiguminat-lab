@@ -167,6 +167,26 @@ export function getPatternAutocomplete(
         kind: 'color',
         colorHex: c.hex,
       }));
+    const extraColors = [
+      { id: 'amarillo-miel', name: 'Amarillo miel', hex: '#E5A016' },
+      { id: 'rojo-vivo', name: 'Rojo vivo', hex: '#C61D23' },
+    ];
+    for (const extra of extraColors) {
+      if (
+        !items.some((it) => it.label.toLowerCase() === extra.name.toLowerCase()) &&
+        matchesPrefix(rawQuery, [extra.name, extra.id])
+      ) {
+        items.push({
+          id: `color-${extra.id}`,
+          label: extra.name,
+          insertText: needsCloseParen ? `${extra.name.toLowerCase()})` : extra.name.toLowerCase(),
+          detail: extra.hex,
+          badge: 'Color',
+          kind: 'color',
+          colorHex: extra.hex,
+        });
+      }
+    }
     return {
       items,
       replaceStart,
@@ -541,6 +561,9 @@ export function getPatternAutocomplete(
     { id: 'dir-sentido', label: 'Sentido: ', insertText: 'Sentido: ', detail: 'abajo-arriba, arriba-abajo u horizontal', badge: 'Eje', kind: 'directive' },
     { id: 'dir-ojos', label: 'Ojos: 10v-11v', insertText: 'Ojos: 10v-11v', detail: 'Ubicar ojos de seguridad entre vueltas', badge: 'Ojos', kind: 'directive' },
     { id: 'dir-nariz', label: 'Nariz: 3v-4v', insertText: 'Nariz: 3v-4v', detail: 'Ubicar nariz de seguridad en el hocico', badge: 'Nariz', kind: 'directive' },
+    { id: 'dir-nariz-color', label: 'Nariz: negro', insertText: 'Nariz: negro', detail: 'Bordar nariz ovalada sobre el hocico o cabeza', badge: 'Nariz', kind: 'directive' },
+    { id: 'dir-cejas', label: 'Cejas: negro', insertText: 'Cejas: negro', detail: 'Bordar cejas curvas sobre los ojos', badge: 'Cejas', kind: 'directive' },
+    { id: 'dir-boca', label: 'Boca: rojo', insertText: 'Boca: rojo', detail: 'Bordar sonrisa pequeña en hocico o cabeza', badge: 'Boca', kind: 'directive' },
     { id: 'dir-gajos', label: 'Gajos: 6', insertText: 'Gajos: 6', detail: 'Esculpir 6 gajos tipo calabaza', badge: 'Gajos', kind: 'directive' }
   );
 

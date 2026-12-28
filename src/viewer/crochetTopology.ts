@@ -17,8 +17,8 @@ export interface StitchStyleParams {
 }
 
 export const STITCH_STYLE_PARAMS: Record<StitchStyle, StitchStyleParams> = {
-  X: { style: 'X', stitchWidth: 0.35, pbHeight: 0.4 },
-  V: { style: 'V', stitchWidth: 0.36, pbHeight: 0.43 },
+  X: { style: 'X', stitchWidth: 0.352, pbHeight: 0.394 },
+  V: { style: 'V', stitchWidth: 0.36, pbHeight: 0.424 },
 };
 
 const BODY_HEIGHT_MULT: Record<StitchBodyType, number> = {
@@ -824,6 +824,8 @@ export function solveCrochetPiece(
   }
 
   // Per-ring horizontal, vertical, diagonal shear & meridional hinge constraints
+  const isClosedLike = hasTopCap || (rings.length >= 4 && rings[rings.length - 1].count <= 12);
+  const horizStiff = isClosedLike ? 0.94 : 0.96;
   for (let r = 0; r < rings.length; r += 1) {
     const ring = rings[r];
     const count = ring.count;
@@ -837,7 +839,7 @@ export function solveCrochetPiece(
       const wA = getStitchWidth(stitches[j], params);
       const wB = getStitchWidth(stitches[nextJ], params);
       const rest = (wA + wB) * 0.5;
-      constraints.push({ a, b, rest, stiffness: 0.96, kind: 'horizontal' });
+      constraints.push({ a, b, rest, stiffness: horizStiff, kind: 'horizontal' });
       visualEdges.push({ a, b, rest, kind: 'horizontal', strain: 1 });
     }
 
@@ -951,8 +953,7 @@ export function solveCrochetPiece(
   const totalIters = 50;
   const pressureIters = 36;
   const subIters = 2;
-  const isClosedLike = hasTopCap || (rings.length >= 4 && rings[rings.length - 1].count <= 12);
-  const basePressure = (isClosedLike ? 0.056 : 0.022) * params.stitchWidth;
+  const basePressure = (isClosedLike ? 0.068 : 0.024) * params.stitchWidth;
 
   for (let iter = 0; iter < totalIters; iter += 1) {
     // Stuffing pressure pushing outward along smooth normals (decays to 0 in last 14 iters)

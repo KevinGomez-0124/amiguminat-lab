@@ -8,7 +8,17 @@ import type {
   StitchUnit,
   YarnColor,
 } from '../types/amigurumi';
-import { normalizeText, parseCrochetPattern } from './crochetParser';
+import { FALLBACK_COLORS, normalizeText, parseCrochetPattern } from './crochetParser';
+
+function colorLabelForHex(hex: string): string {
+  const target = hex.trim().toLowerCase();
+  for (const [key, entry] of Object.entries(FALLBACK_COLORS)) {
+    if (entry.hex.toLowerCase() === target) {
+      return key;
+    }
+  }
+  return hex.trim();
+}
 
 export interface VisualTokenItem {
   type: StitchType;
@@ -50,6 +60,8 @@ export interface VisualPiece {
   eyeRowRange?: [number, number] | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
+  eyebrowColorHex?: string | null;
+  mouthColorHex?: string | null;
   connection: PieceConnection | null;
   baseColorName: string;
   baseColorHex: string;
@@ -367,6 +379,8 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       eyeRowRange: piece.eyeRowRange ? [...piece.eyeRowRange] as [number, number] : null,
       noseRowRange: piece.noseRowRange ? [...piece.noseRowRange] as [number, number] : null,
       noseColorHex: piece.noseColorHex ?? null,
+      eyebrowColorHex: piece.eyebrowColorHex ?? null,
+      mouthColorHex: piece.mouthColorHex ?? null,
       connection: piece.connection ? { ...piece.connection } : null,
       baseColorName: firstRound?.colorName ?? defaultColor.name,
       baseColorHex: firstRound?.colorHex ?? defaultColor.hex,
@@ -422,9 +436,24 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
       lines.push(r1 === r2 ? `Ojos: ${r1}v` : `Ojos: ${r1}v-${r2}v`);
     }
 
+    if (piece.eyebrowColorHex) {
+      lines.push(`Cejas: ${colorLabelForHex(piece.eyebrowColorHex)}`);
+    }
+
     if (piece.noseRowRange) {
       const [r1, r2] = piece.noseRowRange;
-      lines.push(r1 === r2 ? `Nariz: ${r1}v` : `Nariz: ${r1}v-${r2}v`);
+      const rangeStr = r1 === r2 ? `${r1}v` : `${r1}v-${r2}v`;
+      lines.push(
+        piece.noseColorHex
+          ? `Nariz: ${rangeStr}, ${colorLabelForHex(piece.noseColorHex)}`
+          : `Nariz: ${rangeStr}`
+      );
+    } else if (piece.noseColorHex) {
+      lines.push(`Nariz: ${colorLabelForHex(piece.noseColorHex)}`);
+    }
+
+    if (piece.mouthColorHex) {
+      lines.push(`Boca: ${colorLabelForHex(piece.mouthColorHex)}`);
     }
 
     if (piece.connection && piece.connection.explicit) {

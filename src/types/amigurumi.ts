@@ -139,6 +139,8 @@ export interface ParsedPiece {
   eyeRowRange?: [number, number] | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
+  eyebrowColorHex?: string | null;
+  mouthColorHex?: string | null;
   connection: PieceConnection | null;
   headerLine: number;
   rounds: ParsedRound[];

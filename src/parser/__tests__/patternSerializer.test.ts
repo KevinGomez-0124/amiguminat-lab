@@ -121,4 +121,28 @@ Forma: gafas
     expect(reparsed.pieces[3].shapeMode).toBe('peluca');
     expect(reparsed.pieces[4].shapeMode).toBe('gafas');
   });
+
+  it('preserva Cejas, Nariz por color y Boca en round-trip', () => {
+    const src = `CABEZA
+Color: amarillo miel
+Ojos: 7v-8v
+Cejas: negro
+1v: am de 6pb (6)
+
+HOCICO
+Color: amarillo miel
+Nariz: negro
+Boca: rojo
+1v: am de 6pb (6)`;
+    const visual = parseToVisualModel(src, DEFAULT_YARN_PALETTE);
+    const serialized = serializeVisualModel(visual);
+    const reparsed = parseCrochetPattern(serialized, DEFAULT_YARN_PALETTE);
+
+    expect(serialized).toContain('Cejas: negro');
+    expect(serialized).toContain('Nariz: negro');
+    expect(serialized).toContain('Boca: rojo');
+    expect(reparsed.pieces[0].eyebrowColorHex).toBe('#1F1F22');
+    expect(reparsed.pieces[1].noseColorHex).toBe('#1F1F22');
+    expect(reparsed.pieces[1].mouthColorHex).toBe('#C41E24');
+  });
 });

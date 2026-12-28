@@ -470,4 +470,33 @@ Conectar: CUERPO, lado-der, cosido, altura 90%, ángulo 142°
     expect(parsed.hasErrors).toBe(false);
     expect(parsed.pieces[1].connection?.angleDeg).toBe(142);
   });
+
+  it('reconoce Cejas, Boca, Nariz bordada y amarillo miel / rojo vivo', () => {
+    const pattern = `CABEZA
+Color: amarillo miel
+Ojos: 7-8
+Cejas: negro
+1v: am de 6pb (6)
+
+HOCICO
+Color: amarillo miel
+Nariz: negro
+Boca: rojo
+1v: am de 6pb (6)
+
+HOCICO 2
+• Bordar nariz negra
+Cejas: líneas curvas suaves
+Boca: pequeña línea roja
+1v: am de 6pb (6)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[0].rounds[0].colorHex).toBe('#E5A016');
+    expect(parsed.pieces[0].eyebrowColorHex).toBe('#1F1F22');
+    expect(parsed.pieces[1].noseColorHex).toBe('#1F1F22');
+    expect(parsed.pieces[1].mouthColorHex).toBe('#C41E24');
+    expect(parsed.pieces[2].noseColorHex).toBe('#1F1F22');
+    expect(parsed.pieces[2].eyebrowColorHex).toBe('#1F1F22');
+    expect(parsed.pieces[2].mouthColorHex).toBe('#C41E24');
+  });
 });

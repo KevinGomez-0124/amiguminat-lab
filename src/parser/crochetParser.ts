@@ -52,7 +52,7 @@ const STITCH_SPECS: Record<
   saltar: { consumes: 1, produces: 0, heightFactor: 0.0, yarnFactor: 0.0, bodyType: 'pb', shaping: 'normal' },
 };
 
-const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
+export const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
   'gris claro': { name: 'Gris claro', hex: '#B2B7C0' },
   'gris oscuro': { name: 'Gris oscuro', hex: '#5E636A' },
   'azul oscuro': { name: 'Azul oscuro', hex: '#1F3557' },
@@ -62,11 +62,14 @@ const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
   'verde oscuro': { name: 'Verde oscuro', hex: '#2E5E35' },
   'verde claro': { name: 'Verde claro', hex: '#95D5B2' },
   'verde menta': { name: 'Verde menta', hex: '#95D5B2' },
+  'amarillo miel': { name: 'Amarillo miel', hex: '#E5A016' },
   'amarillo oro': { name: 'Amarillo oro', hex: '#E5A924' },
   'amarillo claro': { name: 'Amarillo claro', hex: '#FDE68A' },
+  'rojo vivo': { name: 'Rojo vivo', hex: '#C61D23' },
   'cafe oscuro': { name: 'Café oscuro', hex: '#4A2C1A' },
   'cafe claro': { name: 'Café claro', hex: '#A6754B' },
   'rosa palo': { name: 'Rosa palo', hex: '#DFA3A0' },
+  miel: { name: 'Miel', hex: '#E5A016' },
   mostaza: { name: 'Mostaza', hex: '#E5A924' },
   piel: { name: 'Piel', hex: '#F2C7A5' },
   carne: { name: 'Carne', hex: '#F2C7A5' },
@@ -87,7 +90,7 @@ const FALLBACK_COLORS: Record<string, { name: string; hex: string }> = {
   rosa: { name: 'Rosa', hex: '#F68C84' },
   rosado: { name: 'Rosado', hex: '#F68C84' },
   coral: { name: 'Coral', hex: '#F68C84' },
-  rojo: { name: 'Rojo', hex: '#BE2E2E' },
+  rojo: { name: 'Rojo', hex: '#C41E24' },
   azul: { name: 'Azul', hex: '#4B83C3' },
   celeste: { name: 'Celeste', hex: '#88C9E8' },
   turquesa: { name: 'Turquesa', hex: '#42B3A6' },
@@ -358,6 +361,17 @@ function matchEyesDirective(line: string): [number, number] | null {
   return null;
 }
 
+function resolveFacialColor(raw: string, palette: YarnColor[]): string {
+  const trimmed = raw.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed;
+  const norm = normalizeText(trimmed)
+    .replace(/\bnegra\b/g, 'negro')
+    .replace(/\brosada\b/g, 'rosa')
+    .replace(/\broja\b/g, 'rojo')
+    .replace(/\bcafe\b/g, 'cafe');
+  return resolveColor(norm, palette).hex;
+}
+
 function matchNoseDirective(
   line: string,
   palette: YarnColor[]
@@ -365,7 +379,7 @@ function matchNoseDirective(
   const trimmed = line.trim();
   const norm = normalizeText(trimmed);
 
-  // Explicit: "Nariz: 3v-4v", "Nariz: negro, 3v-4v", "Nariz: rosado", "Nariz: seguridad"
+  // Explicit: "Nariz: 3v-4v", "Nariz: negro, 3v-4v", "Nariz: bordada negro", "Nariz: seguridad"
   const explicit = trimmed.match(/^nariz\s*(?::\s*|\s+)(.+)$/i);
   if (explicit) {
     const body = explicit[1].trim();
@@ -385,13 +399,25 @@ function matchNoseDirective(
         if (!colorHex) colorHex = '#1A1A1D';
         continue;
       }
-      if (/^(?:[a-záéíóúñ\s]+)$/i.test(part)) {
-        colorHex = resolveColor(part, palette).hex;
+      const cleaned = pNorm
+        .replace(/^(?:bordar|bordad[ao]|coser|hilo|en|de|color)\s+/g, '')
+        .replace(/^(?:bordar|bordad[ao]|coser|hilo|en|de|color)\s+/g, '')
+        .trim();
+      if (/^#[0-9a-f]{6}$/i.test(cleaned) || /^[a-z\s]+$/i.test(cleaned)) {
+        if (cleaned) colorHex = resolveFacialColor(cleaned, palette);
       }
     }
     if (rowRange !== null || colorHex !== null) {
       return { rowRange, colorHex };
     }
+  }
+
+  // Natural prose: "• Bordar nariz negra", "Bordar nariz en negro", "Nariz bordada café"
+  const embroidered = norm.match(
+    /(?:bordar|coser)?\s*(?:la\s+)?nariz(?:\s+(?:bordada|en|de\s+color))?\s+(negr[ao]|caf[eé]|marr[oó]n|ros[ao]d?[ao]?|roj[ao])/
+  );
+  if (embroidered) {
+    return { rowRange: null, colorHex: resolveFacialColor(embroidered[1], palette) };
   }
 
   // Natural prose: "Coloca el hocico entre filas 3 y 4", "Nariz de seguridad entre 3v-4v"
@@ -406,6 +432,36 @@ function matchNoseDirective(
     }
   }
   return null;
+}
+
+function matchEyebrowsDirective(line: string, palette: YarnColor[]): string | null {
+  const m = line.trim().match(/^cejas?\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]);
+  if (/^(?:no|ninguna|ningunas|sin)$/.test(val)) return null;
+  const colorMatch = val.match(/(#[0-9a-f]{6}|negr[ao]|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|gris|blanco|azul|rojo|rosa)/i);
+  if (colorMatch) {
+    return resolveFacialColor(colorMatch[1], palette);
+  }
+  if (/^(?:si|bordadas?|curvas?|suaves?|lineas?\s+curvas?(?:\s+suaves?)?)$/.test(val) || /curv|suav|bordad/.test(val)) {
+    return '#1F1F22';
+  }
+  return '#1F1F22';
+}
+
+function matchMouthDirective(line: string, palette: YarnColor[]): string | null {
+  const m = line.trim().match(/^(?:boca|sonrisa)\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]);
+  if (/^(?:no|ninguna|sin)$/.test(val)) return null;
+  const colorMatch = val.match(/(#[0-9a-f]{6}|roj[ao](?:\s+vivo)?|negr[ao]|ros[ao]d?[ao]?|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|coral|fucsia|vinotinto)/i);
+  if (colorMatch) {
+    return resolveFacialColor(colorMatch[1], palette);
+  }
+  if (/^(?:si|bordada|sonrisa)$/.test(val) || /linea|sonrisa|bordad|pequena/.test(val)) {
+    return '#C41E24';
+  }
+  return '#C41E24';
 }
 
 function matchConnectDirective(line: string): PieceConnection | null {
@@ -1531,6 +1587,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     eyeRowRange: [number, number] | null;
     noseRowRange: [number, number] | null;
     noseColorHex: string | null;
+    eyebrowColorHex: string | null;
+    mouthColorHex: string | null;
     connection: PieceConnection | null;
     hasExplicitDirective: boolean;
   }
@@ -1549,7 +1607,9 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     orientation: PieceOrientation = 'abajo-arriba',
     eyeRowRange: [number, number] | null = null,
     noseRowRange: [number, number] | null = null,
-    noseColorHex: string | null = null
+    noseColorHex: string | null = null,
+    eyebrowColorHex: string | null = null,
+    mouthColorHex: string | null = null
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -1566,6 +1626,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       eyeRowRange,
       noseRowRange,
       noseColorHex,
+      eyebrowColorHex,
+      mouthColorHex,
       connection,
       headerLine: lineNumber,
       rounds: [],
@@ -1605,7 +1667,9 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         p.orientation,
         p.eyeRowRange,
         p.noseRowRange,
-        p.noseColorHex
+        p.noseColorHex,
+        p.eyebrowColorHex,
+        p.mouthColorHex
       );
     } else if (lineStatuses[p.lineStatusIndex]) {
       lineStatuses[p.lineStatusIndex].kind = 'comment';
@@ -1941,6 +2005,46 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    const eyebrowsHex = matchEyebrowsDirective(trimmed, palette);
+    if (eyebrowsHex !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.eyebrowColorHex = eyebrowsHex;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.eyebrowColorHex = eyebrowsHex;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: 'Cejas bordadas',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const mouthHex = matchMouthDirective(trimmed, palette);
+    if (mouthHex !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.mouthColorHex = mouthHex;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.mouthColorHex = mouthHex;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: 'Boca bordada',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     const connVal = matchConnectDirective(trimmed);
     if (connVal !== null) {
       if (pendingPieceHeader) {
@@ -2088,6 +2192,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         eyeRowRange: null,
         noseRowRange: null,
         noseColorHex: null,
+        eyebrowColorHex: null,
+        mouthColorHex: null,
         connection: null,
         hasExplicitDirective: false,
       };
