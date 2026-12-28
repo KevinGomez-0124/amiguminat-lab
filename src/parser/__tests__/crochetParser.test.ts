@@ -458,4 +458,16 @@ carr 7. 2pb, [1pb, 1pbo] 2x, 2mpa, 12pb - (20)`;
     const light = parseCrochetPattern(`A\nColor: gris claro\n1v: am de 6pb (6)`, DEFAULT_YARN_PALETTE);
     expect(light.pieces[0].rounds[0].colorHex).toBe('#B2B7C0');
   });
+
+  it('acepta ángulos de postura de brazo hasta ±180° en Conectar', () => {
+    const pattern = `CUERPO
+1v: am de 6pb (6)
+
+BRAZO DER
+Conectar: CUERPO, lado-der, cosido, altura 90%, ángulo 142°
+1v: am de 6pb (6)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[1].connection?.angleDeg).toBe(142);
+  });
 });

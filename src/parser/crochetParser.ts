@@ -452,7 +452,7 @@ function matchConnectDirective(line: string): PieceConnection | null {
 
     const angleMatch = rawToken.match(/^(?:angulo|ang|inclinacion)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*°?$/);
     if (angleMatch) {
-      angleDeg = Math.max(-120, Math.min(120, Number(angleMatch[1])));
+      angleDeg = Math.max(-180, Math.min(180, Number(angleMatch[1])));
       continue;
     }
 

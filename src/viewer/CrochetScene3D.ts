@@ -278,6 +278,91 @@ function buildOpenRowsFabricGeometry(
   return geometry;
 }
 
+function bendSolvedLimb(
+  solved: SolvedPiece,
+  bendZRad: number,
+  bendXRad: number
+): SolvedPiece {
+  if (
+    solved.height < 0.2 ||
+    solved.rings.length < 3 ||
+    (Math.abs(bendZRad) < 1e-4 && Math.abs(bendXRad) < 1e-4)
+  ) {
+    return solved;
+  }
+
+  const smoothStep = (t: number) => {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  };
+
+  const N = 48;
+  const H = solved.height;
+  const cx0 = solved.centroidX;
+  const cz0 = solved.centroidZ;
+  const stepLen = H / N;
+
+  const centers: THREE.Vector3[] = new Array(N + 1);
+  const quats: THREE.Quaternion[] = new Array(N + 1);
+  centers[0] = new THREE.Vector3(cx0, H, cz0);
+  quats[0] = new THREE.Quaternion();
+
+  const euler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const baseDown = new THREE.Vector3(0, -1, 0);
+  const dir = new THREE.Vector3();
+
+  for (let k = 1; k <= N; k += 1) {
+    const uMid = (k - 0.5) / N;
+    const wMid = smoothStep((uMid - 0.3) / 0.36);
+    euler.set(bendXRad * wMid, 0, bendZRad * wMid, 'XYZ');
+    const qMid = new THREE.Quaternion().setFromEuler(euler);
+    dir.copy(baseDown).applyQuaternion(qMid);
+    centers[k] = centers[k - 1].clone().addScaledVector(dir, stepLen);
+
+    const u = k / N;
+    const w = smoothStep((u - 0.3) / 0.36);
+    euler.set(bendXRad * w, 0, bendZRad * w, 'XYZ');
+    quats[k] = new THREE.Quaternion().setFromEuler(euler);
+  }
+
+  const positions = new Float32Array(solved.positions);
+  const normals = new Float32Array(solved.normals);
+  const cPos = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const offset = new THREE.Vector3();
+  const nVec = new THREE.Vector3();
+
+  for (let i = 0; i < solved.nodeCount; i += 1) {
+    const idx = i * 3;
+    const px = positions[idx];
+    const py = positions[idx + 1];
+    const pz = positions[idx + 2];
+
+    const d = Math.max(0, Math.min(H, H - py));
+    const f = (d / H) * N;
+    const k0 = Math.min(N - 1, Math.floor(f));
+    const alpha = f - k0;
+
+    cPos.lerpVectors(centers[k0], centers[k0 + 1], alpha);
+    q.slerpQuaternions(quats[k0], quats[k0 + 1], alpha);
+
+    offset.set(px - cx0, 0, pz - cz0).applyQuaternion(q);
+    positions[idx] = cPos.x + offset.x;
+    positions[idx + 1] = cPos.y + offset.y;
+    positions[idx + 2] = cPos.z + offset.z;
+
+    nVec.set(normals[idx], normals[idx + 1], normals[idx + 2]);
+    if (nVec.lengthSq() > 1e-8) {
+      nVec.applyQuaternion(q).normalize();
+      normals[idx] = nVec.x;
+      normals[idx + 1] = nVec.y;
+      normals[idx + 2] = nVec.z;
+    }
+  }
+
+  return { ...solved, positions, normals };
+}
+
 function buildPieceFabricGeometry(
   solved: SolvedPiece,
   puffScale = 1.0
@@ -1581,127 +1666,300 @@ export class CrochetScene3D {
         : renderMode === 'connections'
           ? this.xrayMaterial
           : this.ghostMaterial;
-    const baseHex = piece.rounds[0]?.colorHex ?? '#F9F4EC';
+    const baseHex = piece.rounds[0]?.colorHex ?? '#F5F2EE';
     const baseColor = new THREE.Color(baseHex);
     const group = new THREE.Group();
 
     const headR = Math.max(0.8, parentFull.maxRadius);
     const headH = Math.max(1.2, parentFull.height);
     const cx = parentFull.centroidX;
-    const cy = headH * 0.54;
     const cz = parentFull.centroidZ;
-
-    // 1. Snug crocheted hair cap covering upper crown & back of skull (zero bald gaps)
-    const capGeo = new THREE.SphereGeometry(headR * 1.055, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.68);
-    const capPos = capGeo.attributes.position as THREE.BufferAttribute;
-    const capUv = capGeo.attributes.uv as THREE.BufferAttribute;
-    const capCols = new Float32Array(capPos.count * 3);
     const tmp = new THREE.Color();
-    for (let i = 0; i < capPos.count; i += 1) {
-      let x = capPos.getX(i);
-      let y = capPos.getY(i);
-      let z = capPos.getZ(i);
-      // Scale Y to match real crocheted head aspect ratio
-      y *= (headH * 0.56) / Math.max(0.5, headR);
-      // Push lower front brim upward above eyes so face stays unobstructed
-      if (z > 0.1 * headR && y < headH * 0.18) {
-        const frontLift = (z / headR) * (headH * 0.24);
-        y += frontLift;
+
+    const smoothStep = (t: number) => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+
+    // Smooth hairline fraction around skull (high forehead in front, low nape at back)
+    const minYFracAt = (az: number) => {
+      const a = Math.abs(az);
+      if (a <= 0.88) return 0.72;
+      if (a < 1.8) return 0.72 + (0.24 - 0.72) * smoothStep((a - 0.88) / (1.8 - 0.88));
+      if (a < 2.25) return 0.24 + (0.13 - 0.24) * smoothStep((a - 1.8) / (2.25 - 1.8));
+      return 0.13;
+    };
+
+    // 1. Surface-conforming outer crocheted hair cap (zero bald spots / zero z-fighting)
+    const latSteps = 14;
+    const lonSteps = 28;
+    const capPos: number[] = [];
+    const capUv: number[] = [];
+    const capCol: number[] = [];
+    const capIdx: number[] = [];
+
+    for (let il = 0; il <= latSteps; il += 1) {
+      const vFrac = il / latSteps;
+      for (let io = 0; io <= lonSteps; io += 1) {
+        const uFrac = io / lonSteps;
+        const az = -Math.PI + uFrac * Math.PI * 2;
+        const baseYFrac = minYFracAt(az);
+        const yFrac = baseYFrac + (0.995 - baseYFrac) * vFrac;
+        const outOffset = 0.16 + 0.06 * Math.sin(vFrac * Math.PI);
+
+        let pt: THREE.Vector3;
+        if (il === latSteps) {
+          pt = new THREE.Vector3(cx, headH + 0.17, cz);
+        } else {
+          const s = this.sampleParentSurface(parentFull, yFrac * headH, az);
+          pt = s.pos.clone().addScaledVector(s.norm, outOffset);
+          // Blend smoothly toward crown apex near top latitude to prevent pinching
+          if (vFrac > 0.82) {
+            const blend = smoothStep((vFrac - 0.82) / 0.18);
+            pt.lerp(new THREE.Vector3(cx, headH + 0.17, cz), blend * 0.65);
+          }
+        }
+        capPos.push(pt.x, pt.y, pt.z);
+        const [au, av] = mapAtlasUV(0, (uFrac * 10) % 1, (vFrac * 5) % 1);
+        capUv.push(au, av);
+        tmp.copy(baseColor).multiplyScalar(0.91 + 0.12 * vFrac);
+        capCol.push(tmp.r, tmp.g, tmp.b);
       }
-      // Subtle crocheted rib texture around cap
-      const wave = 0.03 * Math.sin(Math.atan2(z, x) * 14);
-      x *= 1 + wave;
-      z *= 1 + wave;
-      capPos.setXYZ(i, x, y, z);
-
-      const u = capUv.getX(i) * 8;
-      const v = capUv.getY(i) * 4;
-      const [au, av] = mapAtlasUV(0, ((u % 1) + 1) % 1, ((v % 1) + 1) % 1);
-      capUv.setXY(i, au, av);
-
-      tmp.copy(baseColor).multiplyScalar(0.92 + 0.1 * (y / Math.max(0.5, headH * 0.5)));
-      capCols[i * 3] = tmp.r;
-      capCols[i * 3 + 1] = tmp.g;
-      capCols[i * 3 + 2] = tmp.b;
     }
-    capGeo.setAttribute('color', new THREE.BufferAttribute(capCols, 3));
+
+    const capStride = lonSteps + 1;
+    for (let il = 0; il < latSteps; il += 1) {
+      for (let io = 0; io < lonSteps; io += 1) {
+        const a = il * capStride + io;
+        const b = a + 1;
+        const c = a + capStride;
+        const d = c + 1;
+        capIdx.push(a, b, d, a, d, c);
+      }
+    }
+
+    const capGeo = new THREE.BufferGeometry();
+    capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3));
+    capGeo.setAttribute('uv', new THREE.Float32BufferAttribute(capUv, 2));
+    capGeo.setAttribute('color', new THREE.Float32BufferAttribute(capCol, 3));
+    capGeo.setIndex(capIdx);
     capGeo.computeVertexNormals();
     const capMesh = new THREE.Mesh(capGeo, mat);
-    capMesh.position.set(cx, cy, cz - headR * 0.04);
     if (renderMode === 'fabric') {
       capMesh.castShadow = true;
       capMesh.receiveShadow = true;
     }
     group.add(capMesh);
 
-    // 2. Layered crocheted spiky hair strands framing crown, bangs, and temples
-    const strandCount = Math.max(
-      9,
-      Math.min(18, piece.quantity > 1 ? piece.quantity : Math.round(piece.totalStitchesPerUnit / 24))
-    );
-    const makeStrand = (
-      start: THREE.Vector3,
-      dir: THREE.Vector3,
-      len: number,
-      width: number,
+    // 2. Plump curved crocheted yarn lock builder (parallel-transport tube + closed rounded dome tip)
+    const addCurvedYarnLock = (
+      points: THREE.Vector3[],
+      rBase: number,
+      rTip: number,
       shade: number
     ) => {
-      const geo = new THREE.ConeGeometry(width, len, 6, 3);
-      geo.translate(0, len * 0.48, 0);
-      const uv = geo.attributes.uv as THREE.BufferAttribute;
-      const cols = new Float32Array(geo.attributes.position.count * 3);
-      tmp.copy(baseColor).multiplyScalar(shade);
-      for (let i = 0; i < uv.count; i += 1) {
-        const [au, av] = mapAtlasUV(0, uv.getX(i), uv.getY(i));
-        uv.setXY(i, au, av);
-        cols[i * 3] = tmp.r;
-        cols[i * 3 + 1] = tmp.g;
-        cols[i * 3 + 2] = tmp.b;
+      const curve = new THREE.CatmullRomCurve3(points);
+      const segU = 10;
+      const segV = 10;
+      const posArr: number[] = [];
+      const uvArr: number[] = [];
+      const colArr: number[] = [];
+      const idxArr: number[] = [];
+
+      const pts = curve.getPoints(segU);
+      const tangents: THREE.Vector3[] = [];
+      for (let iu = 0; iu <= segU; iu += 1) {
+        tangents.push(curve.getTangent(iu / segU).normalize());
       }
-      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      const m = new THREE.Mesh(geo, mat);
-      m.position.copy(start);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      m.scale.set(1.2, 1, 0.52);
+
+      const t0 = tangents[0];
+      const refUp =
+        Math.abs(t0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+      const nVec = new THREE.Vector3().crossVectors(t0, refUp).normalize();
+      const bVec = new THREE.Vector3();
+      const qStep = new THREE.Quaternion();
+
+      for (let iu = 0; iu <= segU; iu += 1) {
+        const u = iu / segU;
+        if (iu > 0) {
+          qStep.setFromUnitVectors(tangents[iu - 1], tangents[iu]);
+          nVec.applyQuaternion(qStep).normalize();
+        }
+        bVec.crossVectors(tangents[iu], nVec).normalize();
+
+        const belly = 0.92 + 0.2 * Math.sin(u * Math.PI * 0.85);
+        const rib = 1 + 0.032 * Math.sin(u * Math.PI * 10);
+        const rad = (rBase + (rTip - rBase) * Math.pow(u, 0.92)) * belly * rib;
+        const pCenter = pts[iu];
+
+        tmp.copy(baseColor).multiplyScalar(shade * (0.87 + 0.14 * u));
+        for (let iv = 0; iv <= segV; iv += 1) {
+          const v = iv / segV;
+          const phi = v * Math.PI * 2;
+          const cosP = Math.cos(phi);
+          const sinP = Math.sin(phi);
+          // Soft rounded plump cross-section like a hand-crocheted icord/chain lock
+          const vx =
+            pCenter.x + (nVec.x * cosP * 1.06 + bVec.x * sinP * 0.9) * rad;
+          const vy =
+            pCenter.y + (nVec.y * cosP * 1.06 + bVec.y * sinP * 0.9) * rad;
+          const vz =
+            pCenter.z + (nVec.z * cosP * 1.06 + bVec.z * sinP * 0.9) * rad;
+          posArr.push(vx, vy, vz);
+          const [au, av] = mapAtlasUV(0, v % 1, (u * 3) % 1);
+          uvArr.push(au, av);
+          colArr.push(tmp.r, tmp.g, tmp.b);
+        }
+      }
+
+      const stride = segV + 1;
+      for (let iu = 0; iu < segU; iu += 1) {
+        for (let iv = 0; iv < segV; iv += 1) {
+          const a = iu * stride + iv;
+          const b = a + stride;
+          const c = b + 1;
+          const d = a + 1;
+          idxArr.push(a, b, c, a, c, d);
+        }
+      }
+
+      // Soft rounded dome cap at tip (no sharp paper cones)
+      const tipEnd = pts[segU]
+        .clone()
+        .addScaledVector(tangents[segU], Math.max(0.03, rTip * 1.15));
+      const tipIdx = posArr.length / 3;
+      posArr.push(tipEnd.x, tipEnd.y, tipEnd.z);
+      const [tu, tv] = mapAtlasUV(0, 0.5, 0.5);
+      uvArr.push(tu, tv);
+      tmp.copy(baseColor).multiplyScalar(shade * 1.04);
+      colArr.push(tmp.r, tmp.g, tmp.b);
+      const lastRow = segU * stride;
+      for (let iv = 0; iv < segV; iv += 1) {
+        idxArr.push(lastRow + iv, tipIdx, lastRow + iv + 1);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+      geo.setIndex(idxArr);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
       if (renderMode === 'fabric') {
-        m.castShadow = true;
-        m.receiveShadow = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
       }
-      group.add(m);
+      group.add(mesh);
     };
 
-    // Crown starburst spikes fanning upward & outward
-    for (let i = 0; i < strandCount; i += 1) {
-      const az = (i / strandCount) * Math.PI * 2;
-      const isFront = Math.cos(az) > 0.25;
-      const root = new THREE.Vector3(
-        cx + Math.sin(az) * headR * 0.52,
-        headH * 0.86,
-        cz + Math.cos(az) * headR * 0.46
+    const sampleOut = (yFrac: number, az: number, outDist: number) => {
+      const s = this.sampleParentSurface(parentFull, yFrac * headH, az);
+      return {
+        pos: s.pos.clone().addScaledVector(s.norm, outDist),
+        norm: s.norm.clone(),
+      };
+    };
+
+    // Layer 1: Back & lower nape cascade (16 locks around |az| >= 0.96)
+    for (let i = 0; i < 16; i += 1) {
+      const t = i / 15;
+      const az = 0.96 + t * (Math.PI * 2 - 1.92);
+      const endY = 0.14 + (i % 3) * 0.04;
+      const p0 = sampleOut(0.74, az, 0.22).pos;
+      const p1 = sampleOut(0.48, az + (i % 2 === 0 ? 0.05 : -0.05), 0.27).pos;
+      const endSample = sampleOut(endY, az + (i % 2 === 0 ? 0.09 : -0.09), 0.24);
+      const p2 = endSample.pos.addScaledVector(
+        new THREE.Vector3(Math.sin(az), -0.08, Math.cos(az)).normalize(),
+        headR * 0.1
       );
-      const tipDir = new THREE.Vector3(
-        Math.sin(az) * (isFront ? 0.65 : 0.85),
-        isFront ? 0.72 : 0.82,
-        Math.cos(az) * (isFront ? 0.55 : 0.7)
-      );
-      makeStrand(
-        root,
-        tipDir,
-        headR * (0.58 + (i % 3) * 0.14),
-        headR * 0.23,
-        0.95 + (i % 2) * 0.08
+      addCurvedYarnLock(
+        [p0, p1, p2],
+        headR * 0.15,
+        headR * 0.062,
+        0.91 + (i % 3) * 0.04
       );
     }
 
-    // Front bangs & side temple locks draping gently downward to frame forehead
-    const bangAngles = [-0.78, -0.45, -0.18, 0.15, 0.46, 0.8];
-    for (let i = 0; i < bangAngles.length; i += 1) {
-      const az = bangAngles[i];
-      const s = this.sampleParentSurface(parentFull, headH * 0.78, az);
-      const start = s.pos.clone().addScaledVector(s.norm, 0.12);
-      const isSide = Math.abs(az) > 0.6;
-      const dir = new THREE.Vector3(Math.sin(az) * 0.35, isSide ? -0.9 : -0.68, Math.cos(az) * 0.45);
-      makeStrand(start, dir, headR * (isSide ? 0.78 : 0.56), headR * 0.2, 0.96);
+    // Layer 2: Mid-high crown tousled fluffy locks (18 locks around 360°)
+    for (let i = 0; i < 18; i += 1) {
+      const az = -Math.PI + (i / 18) * Math.PI * 2;
+      const isFront = Math.abs(az) < 0.95;
+      const lenFrac = 0.64 + (i % 3) * 0.12;
+      const radDir = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+      const p0 = sampleOut(0.91, az, 0.18).pos;
+      const p1 = sampleOut(isFront ? 0.79 : 0.73, az + (i % 2 === 0 ? 0.07 : -0.07), 0.27)
+        .pos.addScaledVector(radDir, headR * 0.08);
+      const endY = isFront ? 0.62 + (i % 2) * 0.05 : 0.4 + (i % 3) * 0.06;
+      const p2 = sampleOut(endY, az + (i % 2 === 0 ? 0.1 : -0.1), 0.27)
+        .pos.addScaledVector(radDir, headR * (0.1 + (lenFrac - 0.64) * 0.25));
+      addCurvedYarnLock(
+        [p0, p1, p2],
+        headR * 0.15,
+        headR * 0.058,
+        0.94 + (i % 2) * 0.05
+      );
+    }
+
+    // Layer 3: Integrated crown swirl locks seated inside the cap (12 perimeter + 4 center tufts)
+    for (let i = 0; i < 12; i += 1) {
+      const az = (i / 12) * Math.PI * 2 + 0.12;
+      const swirl = i % 2 === 0 ? 0.16 : -0.16;
+      const p0 = sampleOut(0.95, az, 0.08).pos;
+      const p1 = sampleOut(0.89, az + swirl, 0.26).pos.add(
+        new THREE.Vector3(0, headR * 0.05, 0)
+      );
+      const p2 = sampleOut(0.75 + (i % 3) * 0.04, az + swirl * 1.6, 0.28).pos.add(
+        new THREE.Vector3(0, headR * 0.04, 0)
+      );
+      addCurvedYarnLock(
+        [p0, p1, p2],
+        headR * 0.155,
+        headR * 0.056,
+        0.96 + (i % 2) * 0.05
+      );
+    }
+
+    for (let i = 0; i < 4; i += 1) {
+      const az = i * Math.PI * 0.5 + 0.4;
+      const radDir = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+      const reach = headR * (0.26 + (i % 2) * 0.08);
+      const p0 = new THREE.Vector3(
+        cx + radDir.x * headR * 0.06,
+        headH + 0.06,
+        cz + radDir.z * headR * 0.06
+      );
+      const p1 = p0
+        .clone()
+        .addScaledVector(radDir, reach * 0.5)
+        .add(new THREE.Vector3(0, headR * 0.11, 0));
+      const p2 = new THREE.Vector3(
+        cx + radDir.x * reach,
+        headH + 0.08 + headR * 0.08,
+        cz + radDir.z * reach
+      );
+      addCurvedYarnLock(
+        [p0, p1, p2],
+        headR * 0.145,
+        headR * 0.055,
+        0.99
+      );
+    }
+
+    // Layer 4: Layered curved forehead bangs & sideburns draping downward (9 locks)
+    const bangAz = [-1.14, -0.94, -0.64, -0.35, -0.06, 0.22, 0.5, 0.88, 1.12];
+    for (let i = 0; i < bangAz.length; i += 1) {
+      const az = bangAz[i];
+      const isSideburn = Math.abs(az) >= 0.86;
+      const p0 = sampleOut(0.91, az, 0.2).pos;
+      const p1 = sampleOut(isSideburn ? 0.66 : 0.73, az + (az < 0 ? -0.04 : 0.04), 0.25).pos;
+      const endY = isSideburn ? 0.38 : 0.54 + (i % 3) * 0.05;
+      const p2 = sampleOut(endY, az + (az < 0 ? -0.05 : 0.05), 0.24).pos;
+      addCurvedYarnLock(
+        [p0, p1, p2],
+        headR * (isSideburn ? 0.14 : 0.13),
+        headR * 0.05,
+        0.95 + (i % 2) * 0.05
+      );
     }
 
     group.applyMatrix4(parentMatrix);
@@ -1718,40 +1976,47 @@ export class CrochetScene3D {
   ) {
     if (visibleCount <= 0 || piece.rounds.length === 0) return;
 
-    const frameHex = piece.rounds[0]?.colorHex ?? '#1F1F22';
+    const frameHex = piece.rounds[0]?.colorHex ?? '#14161D';
     const frameMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(frameHex),
-      roughness: 0.38,
-      metalness: 0.28,
+      roughness: 0.34,
+      metalness: 0.25,
+      transparent: renderMode !== 'fabric',
+      opacity: renderMode === 'fabric' ? 1.0 : 0.55,
+    });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#9EA6B0'),
+      roughness: 0.26,
+      metalness: 0.65,
       transparent: renderMode !== 'fabric',
       opacity: renderMode === 'fabric' ? 1.0 : 0.55,
     });
     const lensMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#14161D'),
-      roughness: 0.12,
-      metalness: 0.25,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      color: new THREE.Color('#101218'),
+      roughness: 0.2,
+      metalness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.96,
     });
 
     const headR = Math.max(0.6, parentFull.maxRadius);
     const eyeY = conn.heightRatio * parentFull.height;
-    const spreadX = headR * 0.42;
-    const lensR = Math.max(0.28, headR * 0.24);
-    const rimT = Math.max(0.045, lensR * 0.14);
+    const spreadX = headR * 0.43;
+    const lensR = Math.max(0.32, headR * 0.29);
+    const rimT = Math.max(0.045, lensR * 0.12);
 
     const group = new THREE.Group();
     const lensPositions: THREE.Vector3[] = [];
-    const lensGeo = new THREE.CylinderGeometry(lensR, lensR, 0.07, 24);
+    const lensGeo = new THREE.CylinderGeometry(lensR, lensR, 0.08, 28);
     lensGeo.rotateX(Math.PI / 2);
-    const rimGeo = new THREE.TorusGeometry(lensR, rimT, 10, 26);
+    const rimGeo = new THREE.TorusGeometry(lensR, rimT, 10, 28);
 
     for (const side of [-1, 1] as const) {
-      const targetAz = Math.asin(Math.min(0.75, spreadX / headR));
+      const targetAz = Math.asin(Math.min(0.76, spreadX / headR));
       const surf = this.sampleParentSurface(parentFull, eyeY, side * targetAz);
-      const pos = surf.pos.clone().addScaledVector(surf.norm, Math.max(0.22, lensR * 0.42));
+      const pos = surf.pos.clone().addScaledVector(surf.norm, Math.max(0.11, lensR * 0.2));
       lensPositions.push(pos);
 
       const lg = new THREE.Group();
@@ -1766,30 +2031,30 @@ export class CrochetScene3D {
       lg.add(rim);
       group.add(lg);
 
-      // Thin side temple tucking neatly backward along head flank
-      const sideSurf = this.sampleParentSurface(parentFull, eyeY, side * Math.PI * 0.5);
-      const templeStart = pos.clone().add(new THREE.Vector3(side * lensR * 0.96, 0, -0.02));
-      const templeEnd = sideSurf.pos.clone().addScaledVector(sideSurf.norm, 0.04);
+      // Thin metallic silver-grey temple hugging head flank
+      const sideSurf = this.sampleParentSurface(parentFull, eyeY + 0.02, side * Math.PI * 0.5);
+      const templeStart = pos.clone().add(new THREE.Vector3(side * lensR * 0.94, 0, -0.02));
+      const templeEnd = sideSurf.pos.clone().addScaledVector(sideSurf.norm, 0.09);
       const tVec = templeEnd.clone().sub(templeStart);
       const tLen = tVec.length();
       if (tLen > 0.1) {
-        const templeGeo = new THREE.CylinderGeometry(rimT * 0.72, rimT * 0.72, tLen, 8);
-        const temple = new THREE.Mesh(templeGeo, frameMat);
+        const templeGeo = new THREE.CylinderGeometry(rimT * 0.58, rimT * 0.58, tLen, 8);
+        const temple = new THREE.Mesh(templeGeo, metalMat);
         temple.position.copy(templeStart).addScaledVector(tVec, 0.5);
         temple.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tVec.normalize());
         group.add(temple);
       }
     }
 
-    // Center bridge connecting both lenses
+    // Thin metallic silver-grey bridge connecting both lenses
     if (lensPositions.length === 2) {
       const pL = lensPositions[0];
       const pR = lensPositions[1];
       const bridgeVec = pR.clone().sub(pL);
-      const bLen = Math.max(0.15, bridgeVec.length() - lensR * 1.65);
-      const bridgeGeo = new THREE.CylinderGeometry(rimT * 0.85, rimT * 0.85, bLen, 8);
+      const bLen = Math.max(0.12, bridgeVec.length() - lensR * 1.62);
+      const bridgeGeo = new THREE.CylinderGeometry(rimT * 0.65, rimT * 0.65, bLen, 8);
       bridgeGeo.rotateZ(Math.PI / 2);
-      const bridge = new THREE.Mesh(bridgeGeo, frameMat);
+      const bridge = new THREE.Mesh(bridgeGeo, metalMat);
       bridge.position.copy(pL).lerp(pR, 0.5);
       bridge.position.z += 0.04;
       group.add(bridge);
@@ -2225,8 +2490,12 @@ export class CrochetScene3D {
                     .clone()
                     .multiply(makeTransform([q * Math.max(2.0, entry.full.maxRadius * 2.2), 0, 0]));
             this.appendSolvedPiece(entry.built, qMat, options.renderMode);
+            const hasGlasses = graph.nodes.some(
+              (n) => n.parentId === conn.pieceId && n.shapeMode === 'gafas'
+            );
             if (
               options.showEyes &&
+              !hasGlasses &&
               q === 0 &&
               (conn.role === 'head' ||
                 (!hasSeparateHeadPiece && conn.role === 'body' && entry.full.headRegion !== null))
@@ -2394,12 +2663,14 @@ export class CrochetScene3D {
               this.addConnectionMarker(parentBottomWorld, topWorld, false);
             }
           } else if (qty === 2) {
-            // Use upper thigh rim radius so wide boots stay tucked cleanly under hips without robot spread
+            // Use upper thigh rim radius so wide boots or slim anime legs stay tucked cleanly under hips
             const thighR = Math.max(0.25, entry.full.topRingRadius);
-            const spreadX = Math.max(
-              thighR * 1.05,
-              Math.min(pFull.maxRadius * 0.46, entry.full.maxRadius * 0.96)
+            const naturalSpread = Math.max(
+              thighR * 0.88,
+              Math.min(pFull.maxRadius * 0.44, entry.full.maxRadius * 0.9)
             );
+            const maxFlushSpread = Math.max(thighR * 0.78, pFull.maxRadius - thighR * 0.96);
+            const spreadX = Math.min(naturalSpread, maxFlushSpread);
             const firstMat = makeTransform([-spreadX, 0, 0.06], [0.03, 0, degToRad(conn.angleDeg)]);
             worldMatricesById.set(conn.pieceId, firstMat);
             for (const side of [-1, 1] as const) {
@@ -2627,7 +2898,10 @@ export class CrochetScene3D {
           worldMatricesById.set(conn.pieceId, cMat);
           this.appendSolvedPiece(entry.built, cMat, options.renderMode);
 
-          if (options.showEyes && conn.role === 'head') {
+          const hasGlasses = graph.nodes.some(
+            (n) => n.parentId === conn.pieceId && n.shapeMode === 'gafas'
+          );
+          if (options.showEyes && conn.role === 'head' && !hasGlasses) {
             this.addSafetyEyes(
               cMat,
               entry.full,
@@ -2674,6 +2948,8 @@ export class CrochetScene3D {
             let cMat: THREE.Matrix4;
             let anchorWorld: THREE.Vector3;
 
+            let pieceToRender = entry.built;
+
             if (conn.shapeMode === 'hoja') {
               // Upright leaf sprouts gracefully upward & outward from stem base [0, 0, 0]
               anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -0.05);
@@ -2683,23 +2959,57 @@ export class CrochetScene3D {
                 -side * degToRad(Math.max(24, conn.angleDeg)),
               ];
               cMat = makeAnchoredTransform(anchorWorld, rot, [0, 0, 0]);
-            } else {
+            } else if (conn.shapeMode === 'plana' || conn.shapeMode === 'filas') {
               const sink = entry.full.height * conn.insertDepth * 0.28;
               anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
-
-              let rot: [number, number, number];
-              if (conn.shapeMode === 'plana' || conn.shapeMode === 'filas') {
-                rot = [0.08, -side * 0.12, side * (Math.PI / 2 + degToRad(conn.angleDeg))];
-              } else {
-                rot = [-0.14, 0, side * degToRad(conn.angleDeg)];
-              }
+              const rot: [number, number, number] = [
+                0.08,
+                -side * 0.12,
+                side * (Math.PI / 2 + degToRad(conn.angleDeg)),
+              ];
               cMat = makeAnchoredTransform(anchorWorld, rot, [0, entry.full.height, 0]);
+            } else {
+              const absAng = Math.abs(conn.angleDeg);
+              const signAng = Math.sign(conn.angleDeg) || 1;
+              const bendT = Math.max(0, Math.min(1, (absAng - 85) / 22));
+              const bendWeight = bendT * bendT * (3 - 2 * bendT);
+
+              const rawSink = entry.full.height * conn.insertDepth * 0.22;
+              const maxSafeSink = Math.min(entry.full.maxRadius * 0.55, pFull.maxRadius * 0.16);
+              const sink = Math.min(rawSink, maxSafeSink) * (1 - 0.55 * bendWeight);
+
+              if (bendWeight > 0.01) {
+                const horizNorm = new THREE.Vector3(worldNorm.x, 0, worldNorm.z);
+                if (horizNorm.lengthSq() > 1e-4) {
+                  horizNorm.normalize();
+                } else {
+                  horizNorm.set(side, 0, 0);
+                }
+                anchorWorld = worldSurf.clone().addScaledVector(horizNorm, -sink);
+              } else {
+                anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
+              }
+
+              const shoulderDeg = absAng <= 95 ? absAng : 95 + (absAng - 95) * 0.12;
+              const elbowExtraDeg = (absAng - shoulderDeg) * 1.45 * bendWeight;
+              const shoulderRotZ = side * signAng * degToRad(shoulderDeg);
+              const shoulderRotY = -side * signAng * 0.24 * bendWeight;
+              const shoulderRotX = -0.14 * (1 - bendWeight) + 0.18 * bendWeight;
+              const elbowBendZ = side * signAng * degToRad(elbowExtraDeg);
+              const elbowBendX = -0.42 * bendWeight;
+              const shoulderQuat = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(shoulderRotX, shoulderRotY, shoulderRotZ, 'YXZ')
+              );
+              cMat = makeQuatAnchoredTransform(anchorWorld, shoulderQuat, [0, entry.full.height, 0]);
+              if (bendWeight > 0.01) {
+                pieceToRender = bendSolvedLimb(entry.built, elbowBendZ, elbowBendX);
+              }
             }
 
             if (sIdx === 0) {
               worldMatricesById.set(conn.pieceId, cMat);
             }
-            this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+            this.appendSolvedPiece(pieceToRender, cMat, options.renderMode);
 
             if (options.renderMode === 'connections') {
               this.addConnectionMarker(worldSurf, anchorWorld, conn.joinType === 'incrustado');

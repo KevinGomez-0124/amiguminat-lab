@@ -469,8 +469,8 @@ export function AssemblyConnectionsPanel({
                             <span>Ángulo</span>
                             <input
                               type="range"
-                              min={-90}
-                              max={90}
+                              min={-180}
+                              max={180}
                               step={1}
                               value={Math.round(node.angleDeg)}
                               onChange={(e) =>
