@@ -1083,10 +1083,8 @@ export function solveCrochetPiece(
     } else if (isMonotonicOpenDisk && dr > avgH * 0.65) {
       dy = Math.sqrt(Math.max(0.01, avgH * avgH - Math.min(dr, avgH * 0.96) ** 2)) * 0.45;
     } else {
-      dy =
-        Math.abs(dr) < avgH * 0.94
-          ? Math.sqrt(Math.max(0.01, avgH * avgH - dr * dr))
-          : avgH * 0.28;
+      const drClamped = Math.min(Math.abs(dr), avgH * 0.94);
+      dy = Math.sqrt(Math.max(0.11 * avgH * avgH, avgH * avgH - drClamped * drClamped));
     }
 
     // Advance centroid along Bishop midpoint normal + asymmetric expansion shift
@@ -1394,8 +1392,8 @@ export function solveCrochetPiece(
         const hPrev = getStitchHeight(prevUnit, params);
 
         let hingeRest = (hRest + hPrev) * 0.995;
-        let hingeStretch = isMonotonicOpenDisk && !isHyperbolicSurface ? 0.42 : 0.18;
-        let hingeCompress = isMonotonicOpenDisk && !isHyperbolicSurface ? 0.42 : 0.20;
+        let hingeStretch = isMonotonicOpenDisk && !isHyperbolicSurface ? 0.42 : 0.11;
+        let hingeCompress = isMonotonicOpenDisk && !isHyperbolicSurface ? 0.42 : 0.12;
         if (unit.loopMode === 'BLO') {
           hingeRest = Math.hypot(hRest, hPrev) * 0.86;
           hingeStretch = 0.56;
@@ -1858,8 +1856,11 @@ export function solveCrochetPiece(
     : _piece.ribsCount >= 4
       ? Math.min(vSphere * 0.99, initVolume * 1.18)
       : effectiveStuffing === 'firme'
-        ? Math.min(vSphere * 0.96, initVolume * (isClosedLike ? 1.14 : 1.06))
-        : Math.min(vSphere * 0.92, initVolume * (effectiveStartStyle === 'cadena-oval' ? 1.05 : 1.02));
+        ? Math.min(vSphere * 0.97, initVolume * (isClosedLike ? 1.20 : 1.14))
+        : Math.min(
+            vSphere * 0.94,
+            initVolume * (effectiveStartStyle === 'cadena-oval' ? 1.10 : isClosedLike ? 1.15 : 1.10)
+          );
 
   // Variational XPBD relaxation: exact enclosed volume + asymmetric yarn constraints + localized self-repulsion
   const normals = new Float32Array(nodeCount * 3);
@@ -2330,6 +2331,54 @@ export function solveCrochetPiece(
             torsoHeight = waistY;
             headRegion = { startY: waistY, endY: height, maxRadius: headMaxR };
           }
+        }
+      }
+    }
+  } else if (orientation === 'arriba-abajo' && rings.length >= 12) {
+    const upperLimit = Math.floor(rings.length * 0.65);
+    let r1 = 0;
+    let peak1 = 0;
+    for (let r = 0; r < upperLimit; r += 1) {
+      if (rings[r].count > peak1) {
+        peak1 = rings[r].count;
+        r1 = r;
+      }
+    }
+    if (peak1 >= 18) {
+      let rW = -1;
+      let waistCount = peak1;
+      for (let r = r1 + 1; r < rings.length - 2; r += 1) {
+        if (rings[r].count <= peak1 * 0.78 && rings[r].count < waistCount) {
+          waistCount = rings[r].count;
+          rW = r;
+        }
+      }
+      if (rW > r1) {
+        let peak2 = waistCount;
+        for (let r = rW + 1; r < rings.length; r += 1) {
+          if (rings[r].count > peak2) peak2 = rings[r].count;
+        }
+        if (peak2 >= waistCount * 1.12) {
+          const waistRing = rings[rW];
+          let sumY = 0;
+          for (let j = 0; j < waistRing.count; j += 1) {
+            sumY += positions[(waistRing.nodeStart + j) * 3 + 1];
+          }
+          const waistY = sumY / waistRing.count;
+          let headMaxR = 0.25;
+          for (let r = 0; r <= rW; r += 1) {
+            const rr = rings[r];
+            for (let j = 0; j < rr.count; j += 1) {
+              const idx = rr.nodeStart + j;
+              const rad = Math.hypot(
+                positions[idx * 3] - centroidX,
+                positions[idx * 3 + 2] - centroidZ
+              );
+              if (rad > headMaxR) headMaxR = rad;
+            }
+          }
+          torsoHeight = waistY;
+          headRegion = { startY: waistY, endY: height, maxRadius: headMaxR };
         }
       }
     }

@@ -4,7 +4,7 @@ import {
   SPHERE_TEST_PATTERN,
 } from '../../data/defaultPattern';
 import { parseCrochetPattern } from '../../parser/crochetParser';
-import { solveCrochetPiece } from '../crochetTopology';
+import { solveCrochetPiece, STITCH_STYLE_PARAMS } from '../crochetTopology';
 
 function ringCentroid(
   positions: Float32Array,
@@ -651,5 +651,61 @@ ${extra}
 
     expect(ribbed.height).toBeLessThan(smooth.height * 0.9);
     expect(2 * ribbed.maxRadius).toBeGreaterThan(ribbed.height);
+  });
+
+  it('redondea una cabeza chibi de 48pb rectos con relleno natural sin NaN ni tensión excesiva', () => {
+    const chibiHead = `CABEZA
+Color: negro
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v: (4pb, 1aum)×6 (36)
+7v: (5pb, 1aum)×6 (42)
+8v: (6pb, 1aum)×6 (48)
+9v-16v: 48pb (48)
+17v: (6pb, 1dism)×6 (42)
+18v: (5pb, 1dism)×6 (36)
+19v: (4pb, 1dism)×6 (30)
+20v: (3pb, 1dism)×6 (24)`;
+    const p = parseCrochetPattern(chibiHead, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+
+    for (let i = 0; i < s.positions.length; i += 1) {
+      expect(Number.isFinite(s.positions[i])).toBe(true);
+    }
+    const flatCylinderR = (48 * STITCH_STYLE_PARAMS.X.stitchWidth) / (2 * Math.PI);
+    expect(s.maxRadius).toBeGreaterThan(flatCylinderR);
+    expect(s.meanStrain).toBeGreaterThan(0.85);
+    expect(s.meanStrain).toBeLessThan(1.25);
+  });
+
+  it('detecta headRegion en piezas combinadas de cabeza y cuerpo tejidas arriba-abajo', () => {
+    const combinedTopDown = `CABEZA Y CUERPO
+Color: negro
+Orientación: arriba-abajo
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)
+6v-8v: 30pb (30)
+9v: (3pb, 1dism)×6 (24)
+10v: (2pb, 1dism)×6 (18)
+11v: (1pb, 1dism)×6 (12)
+12v: 12pb (12)
+13v: (1pb, 1aum)×6 (18)
+14v-15v: 18pb (18)
+16v: (1pb, 1dism)×6 (12)
+17v: 6dism (6)`;
+    const p = parseCrochetPattern(combinedTopDown, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+
+    expect(s.orientation).toBe('arriba-abajo');
+    expect(s.headRegion).not.toBeNull();
+    expect(s.headRegion!.startY).toBeLessThan(s.headRegion!.endY);
+    expect(s.headRegion!.startY).toBeGreaterThan(0);
+    expect(s.torsoHeight).toBeCloseTo(s.headRegion!.startY, 4);
   });
 });

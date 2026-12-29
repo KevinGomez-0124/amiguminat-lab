@@ -596,7 +596,7 @@ function buildPieceFabricGeometry(
       // Pronounced sculpted cotton/fiber bead relief per stitch (watertight along all shared edges)
       const centerPuff =
         (bodyType === 'bobble'
-          ? 0.185
+          ? 0.175
           : bodyType === 'puff'
             ? 0.145
             : bodyType === 'picot'
@@ -1509,6 +1509,92 @@ export class CrochetScene3D {
     return { pos, norm };
   }
 
+  private sampleHorizontalParentSurface(
+    solved: SolvedPiece,
+    conn: ResolvedPieceConnection,
+    side: -1 | 0 | 1
+  ): { pos: THREE.Vector3; norm: THREE.Vector3; minZ: number; maxZ: number } {
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < solved.nodeCount; i += 1) {
+      const pz = solved.positions[i * 3 + 2];
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    if (!Number.isFinite(minZ) || !Number.isFinite(maxZ)) {
+      return {
+        pos: new THREE.Vector3(side * 1.0, solved.height * 0.5, 0),
+        norm: new THREE.Vector3(side, 0, side === 0 ? (conn.zone === 'atras' ? -1 : 1) : 0).normalize(),
+        minZ: -1,
+        maxZ: 1,
+      };
+    }
+    const lenZ = Math.max(0.2, maxZ - minZ);
+    let targetZ = minZ + lenZ * 0.5;
+    if (conn.attachRowRange && solved.rings.length > 0 && solved.ringAvgZ.length > 0) {
+      const midR = (conn.attachRowRange[0] + conn.attachRowRange[1]) * 0.5;
+      let bestIdx = 0;
+      let bestDiff = Infinity;
+      for (let i = 0; i < solved.rings.length; i += 1) {
+        const d = Math.abs(solved.rings[i].round.roundNumber - midR);
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestIdx = i;
+        }
+      }
+      targetZ = solved.ringAvgZ[bestIdx] ?? targetZ;
+    } else if (conn.zone === 'frente' || conn.zone === 'frente-izq' || conn.zone === 'frente-der') {
+      targetZ = maxZ - lenZ * 0.14;
+    } else if (conn.zone === 'atras') {
+      targetZ = minZ + lenZ * 0.10;
+    }
+
+    const latR = Math.max(0.4, solved.lateralRadius || solved.height * 0.5);
+    const targetX = side !== 0 ? solved.centroidX + side * latR * 0.95 : solved.centroidX;
+    const targetY =
+      side !== 0
+        ? solved.height *
+          (conn.role === 'ear' ? 0.74 : Math.max(0.25, Math.min(0.85, conn.heightRatio)))
+        : solved.height * Math.max(0.3, Math.min(0.85, conn.heightRatio));
+
+    let bestNode = 0;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < solved.nodeCount; i += 1) {
+      const px = solved.positions[i * 3];
+      const py = solved.positions[i * 3 + 1];
+      const pz = solved.positions[i * 3 + 2];
+      if (side !== 0 && (px - solved.centroidX) * side < -0.05) continue;
+      const dx = px - targetX;
+      const dy = py - targetY;
+      const dz = pz - targetZ;
+      const d2 = dx * dx + dy * dy + dz * dz * 1.6;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestNode = i;
+      }
+    }
+
+    const pos = new THREE.Vector3(
+      solved.positions[bestNode * 3],
+      solved.positions[bestNode * 3 + 1],
+      solved.positions[bestNode * 3 + 2]
+    );
+    const norm = new THREE.Vector3(
+      solved.normals[bestNode * 3],
+      solved.normals[bestNode * 3 + 1],
+      solved.normals[bestNode * 3 + 2]
+    );
+    if (norm.lengthSq() < 1e-5) {
+      norm.set(
+        pos.x - solved.centroidX,
+        pos.y - solved.height * 0.5,
+        pos.z - solved.centroidZ
+      );
+    }
+    norm.normalize();
+    return { pos, norm, minZ, maxZ };
+  }
+
   private addSafetyEyes(
     headMatrix: THREE.Matrix4,
     solvedHead: SolvedPiece,
@@ -1633,7 +1719,18 @@ export class CrochetScene3D {
         }
         const midY = (rMinY + rMaxY) * 0.5;
         const halfH = Math.max(0.25, (rMaxY - rMinY) * 0.5);
-        const targetX = solvedHead.centroidX + side * rHalfW * 0.68;
+        const refCount = Math.max(6, refRing?.count ?? 12);
+        const sepFrac =
+          eyeStitchSeparation != null && eyeStitchSeparation > 0
+            ? Math.min(
+                0.92,
+                Math.max(
+                  0.32,
+                  Math.sin(Math.min(1.15, ((eyeStitchSeparation * 0.5) / refCount) * Math.PI * 2))
+                )
+              )
+            : 0.68;
+        const targetX = solvedHead.centroidX + side * rHalfW * sepFrac;
         const upperMinY = midY + halfH * 0.25;
         const targetZ = solvedHead.ringAvgZ[targetRingIdx] ?? solvedHead.centroidZ;
 
@@ -3693,7 +3790,10 @@ export class CrochetScene3D {
         }
 
         // ZONE: arriba (Head on neck dowel, stem/crown on top, flat side accent, or radial ring)
-        if (conn.zone === 'arriba') {
+        if (
+          conn.zone === 'arriba' &&
+          !(entry.piece.quantity === 2 && (conn.role === 'ear' || conn.role === 'horn'))
+        ) {
           const isRibbedParent = parentEntry.piece.ribsCount >= 4;
           const localTopY = isRibbedParent ? pFull.height - pFull.height * 0.14 : pFull.height;
           const neckLength = Math.max(pFull.height - pFull.torsoHeight, pFull.height * 0.24);
@@ -3852,7 +3952,7 @@ export class CrochetScene3D {
           continue;
         }
 
-        // ZONES: lados, lado-izq, lado-der (Arms, wings, upright leaves, asymmetric poses)
+        // ZONES: lados, lado-izq, lado-der (Arms, wings, floppy ears, sitting hind legs, upright leaves)
         if (conn.zone === 'lados' || conn.zone === 'lado-izq' || conn.zone === 'lado-der') {
           const targetLocalY = this.resolveParentAttachY(pFull, pEffectiveH, conn);
           const azOffset = this.resolveAzimuthOffset(pFull, targetLocalY, conn);
@@ -3864,10 +3964,21 @@ export class CrochetScene3D {
                 : entry.piece.quantity === 2
                   ? [-1, 1]
                   : [1];
+          const isFlatDiskEar =
+            conn.role === 'ear' &&
+            (conn.shapeMode === 'plana' || entry.full.height < entry.full.maxRadius * 0.72);
+          const isLowerSittingLeg =
+            conn.role === 'leg' &&
+            pFull.orientation !== 'horizontal' &&
+            targetLocalY < pFull.height * 0.42;
+
           for (let sIdx = 0; sIdx < sides.length; sIdx += 1) {
             const side = sides[sIdx];
             const az = side * (Math.PI / 2) + (sides.length === 2 ? side * azOffset : azOffset);
-            const surf = this.sampleParentSurface(pFull, targetLocalY, az);
+            const surf =
+              pFull.orientation === 'horizontal'
+                ? this.sampleHorizontalParentSurface(pFull, conn, side)
+                : this.sampleParentSurface(pFull, targetLocalY, az);
             const worldSurf = pLocalToWorld(surf.pos);
             const worldNorm = pNormToWorld(surf.norm);
 
@@ -3885,6 +3996,70 @@ export class CrochetScene3D {
                 -side * degToRad(Math.max(24, conn.angleDeg)),
               ];
               cMat = makeAnchoredTransform(anchorWorld, rot, [0, 0, 0]);
+            } else if (isFlatDiskEar) {
+              // Flat oval/disk ear drapes smoothly downward along the cheek using an explicit det=+1 basis
+              let minX = Infinity;
+              let maxX = -Infinity;
+              let minZ = Infinity;
+              let maxZ = -Infinity;
+              for (let i = 0; i < entry.full.nodeCount; i += 1) {
+                const px = entry.full.positions[i * 3];
+                const pz = entry.full.positions[i * 3 + 2];
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (pz < minZ) minZ = pz;
+                if (pz > maxZ) maxZ = pz;
+              }
+              const spanX = Math.max(0.2, maxX - minX);
+              const spanZ = Math.max(0.2, maxZ - minZ);
+              const cxEar = (minX + maxX) * 0.5;
+              const czEar = (minZ + maxZ) * 0.5;
+              const cyEar = entry.full.height * 0.5;
+
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -0.04);
+              const drape = degToRad(Math.max(14, Math.min(28, Math.abs(conn.angleDeg) || 18)));
+              const downDir = new THREE.Vector3(
+                side * Math.sin(drape),
+                -Math.cos(drape),
+                0.14
+              ).normalize();
+              const outNormal = new THREE.Vector3(
+                side * Math.cos(drape),
+                Math.sin(drape),
+                -0.10
+              ).normalize();
+              outNormal.addScaledVector(downDir, -outNormal.dot(downDir)).normalize();
+
+              let e1: THREE.Vector3;
+              const e2 = outNormal;
+              let e3: THREE.Vector3;
+              let pivot: [number, number, number];
+              if (spanZ > spanX) {
+                e3 = downDir;
+                e1 = new THREE.Vector3().crossVectors(e2, e3).normalize();
+                pivot = [cxEar, cyEar, minZ + spanZ * 0.14];
+              } else {
+                e1 = side === 1 ? downDir.clone() : downDir.clone().negate();
+                e3 = new THREE.Vector3().crossVectors(e1, e2).normalize();
+                pivot = [side === 1 ? minX + spanX * 0.14 : maxX - spanX * 0.14, cyEar, czEar];
+              }
+              const rMat = new THREE.Matrix4().makeBasis(e1, e2, e3);
+              const tPivot = new THREE.Matrix4().makeTranslation(-pivot[0], -pivot[1], -pivot[2]);
+              const tWorld = new THREE.Matrix4().makeTranslation(
+                anchorWorld.x,
+                anchorWorld.y,
+                anchorWorld.z
+              );
+              cMat = tWorld.multiply(rMat).multiply(tPivot);
+            } else if (isLowerSittingLeg) {
+              // Lower sitting hind legs extend forward-outward (+Z, ±X) in a seated V along the floor
+              const rawSink = entry.full.height * conn.insertDepth * 0.25;
+              const sink = Math.min(rawSink, pFull.maxRadius * 0.18);
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
+              const sitQuat = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(-1.28, side * 0.42, side * 0.12, 'YXZ')
+              );
+              cMat = makeQuatAnchoredTransform(anchorWorld, sitQuat, [0, entry.full.height, 0]);
             } else if (conn.shapeMode === 'plana' || conn.shapeMode === 'filas') {
               const sink = entry.full.height * conn.insertDepth * 0.28;
               anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
@@ -3945,7 +4120,12 @@ export class CrochetScene3D {
         }
 
         // ZONE: superior-lados (Horns, antennae, ossicones, flat dog/cat/bear ears on upper crown)
-        if (conn.zone === 'superior-lados') {
+        if (
+          conn.zone === 'superior-lados' ||
+          (conn.zone === 'arriba' &&
+            entry.piece.quantity === 2 &&
+            (conn.role === 'ear' || conn.role === 'horn'))
+        ) {
           const targetLocalY = this.resolveParentAttachY(pFull, pEffectiveH, conn);
           const azOffset = this.resolveAzimuthOffset(pFull, targetLocalY, conn);
           const sides: Array<-1 | 0 | 1> = entry.piece.quantity === 2 ? [-1, 1] : [0];
@@ -4199,19 +4379,162 @@ export class CrochetScene3D {
           continue;
         }
 
-        // Snout / beak / nose (front) or single tail (back, floor-safe clamp)
+        // Case 1: Horizontal child (e.g. nose-first Dachshund head) attached to frente
+        if (
+          entry.full.orientation === 'horizontal' &&
+          (conn.zone === 'frente' || conn.zone === 'frente-izq' || conn.zone === 'frente-der')
+        ) {
+          let childMinZ = Infinity;
+          for (let i = 0; i < entry.full.nodeCount; i += 1) {
+            const pz = entry.full.positions[i * 3 + 2];
+            if (pz < childMinZ) childMinZ = pz;
+          }
+          if (!Number.isFinite(childMinZ)) childMinZ = -0.5;
+
+          let worldSurf: THREE.Vector3;
+          let anchorWorld: THREE.Vector3;
+          if (pFull.orientation === 'horizontal') {
+            const hSurf = this.sampleHorizontalParentSurface(pFull, conn, 0);
+            const chestY = Math.max(hSurf.pos.y, pFull.height * Math.max(0.70, conn.heightRatio));
+            worldSurf = pLocalToWorld(new THREE.Vector3(hSurf.pos.x, chestY, hSurf.pos.z));
+            anchorWorld = worldSurf.clone().add(
+              new THREE.Vector3(
+                0,
+                -entry.full.height * conn.insertDepth * 0.35,
+                -entry.full.height * conn.insertDepth * 0.25
+              )
+            );
+          } else {
+            const vSurf = this.sampleParentSurface(pFull, baseLocalY, baseAzimuth);
+            worldSurf = pLocalToWorld(vSurf.pos);
+            const worldNorm = pNormToWorld(vSurf.norm);
+            anchorWorld = worldSurf
+              .clone()
+              .addScaledVector(worldNorm, -entry.full.height * conn.insertDepth * 0.3);
+          }
+          const pivotZ = pFull.orientation === 'horizontal' ? childMinZ * 0.32 : childMinZ * 0.35;
+          const cMat = makeAnchoredTransform(
+            anchorWorld,
+            [0.06, 0, degToRad(conn.angleDeg)],
+            [0, entry.full.height * 0.16, pivotZ]
+          );
+          worldMatricesById.set(conn.pieceId, cMat);
+          this.parentMetaById.set(conn.pieceId, {
+            piece: entry.piece,
+            full: entry.full,
+            matrix: cMat,
+            role: conn.role,
+          });
+          this.appendSolvedPiece(entry.built, cMat, options.renderMode, pieceMeta);
+
+          const hasGlasses = graph.nodes.some(
+            (n) => n.parentId === conn.pieceId && n.shapeMode === 'gafas'
+          );
+          const hasChildSnout = graph.nodes.some(
+            (n) => n.parentId === conn.pieceId && n.role === 'snout'
+          );
+          if (options.showEyes && conn.role === 'head' && !hasGlasses) {
+            this.addSafetyEyes(
+              cMat,
+              entry.full,
+              entry.visibleCount,
+              entry.piece.rounds.length,
+              options.eyeStyle,
+              entry.full.headRegion,
+              entry.piece.eyeRowRange,
+              entry.piece.eyebrowColorHex,
+              entry.piece.eyeStitchSeparation,
+              entry.piece.eyebrowRowRange,
+              entry.piece.eyebrowWidthStitches
+            );
+            this.addSafetyNose(cMat, entry.full, entry.piece, entry.visibleCount);
+            if (entry.piece.mouthColorHex && !hasChildSnout) {
+              this.addHeadMouth(
+                cMat,
+                entry.full,
+                entry.piece,
+                entry.visibleCount,
+                entry.full.headRegion
+              );
+            }
+          }
+          if (options.renderMode === 'connections') {
+            this.addConnectionMarker(worldSurf, anchorWorld, conn.joinType === 'incrustado');
+          }
+          continue;
+        }
+
+        // Case 2: Paired pieces (quantity === 2) on frente (e.g. front paws/arms, twin snout/tusks)
+        if (entry.piece.quantity === 2 && conn.zone === 'frente') {
+          const spreadAz = Math.min(
+            0.76,
+            Math.max(
+              0.46,
+              Math.asin(
+                Math.min(0.82, (entry.full.maxRadius * 1.32) / Math.max(0.5, pFull.maxRadius))
+              )
+            )
+          );
+          const isLimb = conn.role === 'arm' || conn.role === 'leg';
+          const isLowerSitting = baseLocalY < pFull.height * 0.42;
+          for (let sIdx = 0; sIdx < 2; sIdx += 1) {
+            const side: -1 | 1 = sIdx === 0 ? -1 : 1;
+            const az = side * spreadAz + side * baseAzOffset;
+            const surf = this.sampleParentSurface(pFull, baseLocalY, az);
+            const worldSurf = pLocalToWorld(surf.pos);
+            const worldNorm = pNormToWorld(surf.norm);
+
+            let anchorWorld: THREE.Vector3;
+            let cMat: THREE.Matrix4;
+            if (isLimb) {
+              const sink = Math.min(entry.full.height * conn.insertDepth * 0.25, pFull.maxRadius * 0.18);
+              anchorWorld = worldSurf.clone().addScaledVector(worldNorm, -sink);
+              const limbEuler = isLowerSitting
+                ? new THREE.Euler(-1.28, side * 0.32, side * 0.08, 'YXZ')
+                : new THREE.Euler(
+                    -0.22,
+                    side * 0.10,
+                    side * degToRad(Math.min(12, Math.abs(conn.angleDeg) * 0.35)),
+                    'YXZ'
+                  );
+              const limbQuat = new THREE.Quaternion().setFromEuler(limbEuler);
+              cMat = makeQuatAnchoredTransform(anchorWorld, limbQuat, [0, entry.full.height, 0]);
+            } else {
+              const outDir = worldNorm.clone().normalize();
+              const sink = entry.full.height * conn.insertDepth;
+              anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink);
+              const quat = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, -1, 0),
+                outDir
+              );
+              cMat = makeQuatAnchoredTransform(anchorWorld, quat, [0, entry.full.height, 0]);
+            }
+            if (sIdx === 0) worldMatricesById.set(conn.pieceId, cMat);
+            this.appendSolvedPiece(entry.built, cMat, options.renderMode, pieceMeta);
+            if (options.renderMode === 'connections') {
+              this.addConnectionMarker(worldSurf, anchorWorld, conn.joinType === 'incrustado');
+            }
+          }
+          continue;
+        }
+
+        // Case 3: Snout / beak / nose (front) or single tail (back, horizontal rump aware + floor-safe clamp)
         const targetLocalY = baseLocalY;
-        const surf = this.sampleParentSurface(pFull, targetLocalY, baseAzimuth);
+        const isHorizTail = conn.zone === 'atras' && pFull.orientation === 'horizontal';
+        const surf = isHorizTail
+          ? this.sampleHorizontalParentSurface(pFull, conn, 0)
+          : this.sampleParentSurface(pFull, targetLocalY, baseAzimuth);
         const worldSurf = pLocalToWorld(surf.pos);
         const worldNorm = pNormToWorld(surf.norm);
-        let outDir =
-          conn.role === 'snout'
+        let outDir = isHorizTail
+          ? new THREE.Vector3(0, 0.55, -0.84).normalize()
+          : conn.role === 'snout'
             ? new THREE.Vector3(worldNorm.x, worldNorm.y * 0.22, worldNorm.z).normalize()
             : worldNorm.clone();
         const sink = entry.full.height * conn.insertDepth;
         let anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink);
         // Prevent tails from dipping below the table surface (y = 0)
-        if (conn.zone === 'atras' && anchorWorld.y + outDir.y * entry.full.height < 0.1) {
+        if (!isHorizTail && conn.zone === 'atras' && anchorWorld.y + outDir.y * entry.full.height < 0.1) {
           outDir = new THREE.Vector3(outDir.x, Math.max(0.2, outDir.y + 0.58), outDir.z).normalize();
           anchorWorld = worldSurf.clone().addScaledVector(outDir, -sink * 0.5);
         }
