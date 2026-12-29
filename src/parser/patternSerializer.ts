@@ -1,11 +1,15 @@
 import type {
+  CloseStyle,
   LoopMode,
   ParsedRound,
   PieceConnection,
   PieceOrientation,
   PieceShapeMode,
+  SculptingTie,
+  StartStyle,
   StitchType,
   StitchUnit,
+  StuffingLevel,
   YarnColor,
 } from '../types/amigurumi';
 import { FALLBACK_COLORS, normalizeText, parseCrochetPattern } from './crochetParser';
@@ -57,6 +61,10 @@ export interface VisualPiece {
   ribsCount: number;
   shapeMode: PieceShapeMode;
   orientation: PieceOrientation;
+  stuffingLevel?: StuffingLevel;
+  closeStyle?: CloseStyle;
+  startStyle?: StartStyle;
+  sculptingTies?: SculptingTie[];
   eyeRowRange?: [number, number] | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
@@ -376,6 +384,10 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       ribsCount: piece.ribsCount,
       shapeMode: piece.shapeMode ?? 'normal',
       orientation: piece.orientation ?? 'abajo-arriba',
+      stuffingLevel: piece.stuffingLevel ?? 'auto',
+      closeStyle: piece.closeStyle ?? 'auto',
+      startStyle: piece.startStyle ?? 'auto',
+      sculptingTies: piece.sculptingTies ? piece.sculptingTies.map((t) => ({ ...t })) : [],
       eyeRowRange: piece.eyeRowRange ? [...piece.eyeRowRange] as [number, number] : null,
       noseRowRange: piece.noseRowRange ? [...piece.noseRowRange] as [number, number] : null,
       noseColorHex: piece.noseColorHex ?? null,
@@ -429,6 +441,29 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
 
     if (piece.orientation && piece.orientation !== 'abajo-arriba') {
       lines.push(`Sentido: ${piece.orientation}`);
+    }
+
+    if (piece.startStyle && piece.startStyle !== 'auto') {
+      lines.push(`Base: ${piece.startStyle}`);
+    }
+
+    if (piece.stuffingLevel && piece.stuffingLevel !== 'auto') {
+      lines.push(`Relleno: ${piece.stuffingLevel}`);
+    }
+
+    if (piece.closeStyle && piece.closeStyle !== 'auto') {
+      lines.push(`Cierre: ${piece.closeStyle}`);
+    }
+
+    if (piece.sculptingTies && piece.sculptingTies.length > 0) {
+      for (const tie of piece.sculptingTies) {
+        const pct = Math.round(tie.pullRatio * 100);
+        if (tie.kind === 'eyes') {
+          lines.push(`Tensar: ojos, ${tie.roundA}v, ${pct}%`);
+        } else {
+          lines.push(`Tensar: ${tie.roundA}v-${tie.roundB}v, ${pct}%`);
+        }
+      }
     }
 
     if (piece.eyeRowRange) {

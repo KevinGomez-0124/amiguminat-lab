@@ -403,4 +403,212 @@ Sentido: horizontal
     };
     expect(ringMidY(10)).toBeGreaterThan(ringMidY(4) + 0.12);
   });
+
+  it('mantiene plano un disco euclidiano abierto (+6 pts/vuelta) sin relleno', () => {
+    const flatDisk = `DISCO
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v: (3pb, 1aum)×6 (30)`;
+    const p = parseCrochetPattern(flatDisk, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    const ratio = s.height / (2 * s.maxRadius);
+    expect(ratio).toBeLessThan(0.30);
+    expect(Number.isFinite(s.meanStrain)).toBe(true);
+  });
+
+  it('desarrolla pandeo hiperbólico fuera del plano cuando el perímetro crece rápido (+12 / ×2)', () => {
+    const ruffle = `VOLANTE
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12aum (24)
+4v: 24aum (48)`;
+    const p = parseCrochetPattern(ruffle, DEFAULT_YARN_PALETTE).pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    const lastR = s.rings[s.rings.length - 1];
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let j = 0; j < lastR.count; j += 1) {
+      const y = s.positions[(lastR.nodeStart + j) * 3 + 1];
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    expect(maxY - minY).toBeGreaterThan(0.25);
+    expect(s.meanStrain).toBeLessThan(1.35);
+  });
+
+  it('curva realmente el eje 3D de un tubo asimétrico (codo/banana con aum y dism opuestos)', () => {
+    const curvedTube = `CODO
+1v: am de 18pb (18)
+2v-7v: 3aum, 4pb, 3dism, 5pb (18)`;
+    const parsed = parseCrochetPattern(curvedTube, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const p = parsed.pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    const r0 = s.rings[0];
+    const rLast = s.rings[s.rings.length - 1];
+    const c0 = ringCentroid(s.positions, r0.nodeStart, r0.count);
+    const cLast = ringCentroid(s.positions, rLast.nodeStart, rLast.count);
+    const lateralShift = Math.hypot(cLast.x - c0.x, cLast.z - c0.z);
+
+    // Intrinsic angle between the ring plane normal of r0 and the ring plane normal of rLast
+    const ringNormal = (r: typeof r0): [number, number, number] => {
+      const pA = r.nodeStart;
+      const pB = r.nodeStart + Math.floor(r.count / 3);
+      const pC = r.nodeStart + Math.floor((2 * r.count) / 3);
+      const ax = s.positions[pB * 3] - s.positions[pA * 3];
+      const ay = s.positions[pB * 3 + 1] - s.positions[pA * 3 + 1];
+      const az = s.positions[pB * 3 + 2] - s.positions[pA * 3 + 2];
+      const bx = s.positions[pC * 3] - s.positions[pA * 3];
+      const by = s.positions[pC * 3 + 1] - s.positions[pA * 3 + 1];
+      const bz = s.positions[pC * 3 + 2] - s.positions[pA * 3 + 2];
+      const nx = ay * bz - az * by;
+      const ny = az * bx - ax * bz;
+      const nz = ax * by - ay * bx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      return [nx / len, ny / len, nz / len];
+    };
+    const n0 = ringNormal(r0);
+    const nLast = ringNormal(rLast);
+    const dot = Math.max(-1, Math.min(1, n0[0] * nLast[0] + n0[1] * nLast[1] + n0[2] * nLast[2]));
+    const bendDeg = (Math.acos(dot) * 180) / Math.PI;
+
+    expect(lateralShift).toBeGreaterThan(0.6);
+    expect(bendDeg).toBeGreaterThan(35);
+    expect(s.meanStrain).toBeLessThan(1.15);
+  });
+
+  it('genera una sección oblonga real desde una cadena oval nativa sin Forma: oval', () => {
+    const ovalPattern = `HOCICO
+1v: 6cad (6)
+2v: desde la 2da cad: 1aum, 3pb, 1aum3, 3pb, 1pb (12)
+3v-5v: 12pb (12)`;
+    const parsed = parseCrochetPattern(ovalPattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const p = parsed.pieces[0];
+    expect(p.startStyle).toBe('cadena-oval');
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+    const rWall = s.rings[2];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let j = 0; j < rWall.count; j += 1) {
+      const idx = rWall.nodeStart + j;
+      minX = Math.min(minX, s.positions[idx * 3]);
+      maxX = Math.max(maxX, s.positions[idx * 3]);
+      minZ = Math.min(minZ, s.positions[idx * 3 + 2]);
+      maxZ = Math.max(maxZ, s.positions[idx * 3 + 2]);
+    }
+    expect(maxX - minX).toBeGreaterThan((maxZ - minZ) * 1.3);
+  });
+
+  it('pinza el borde superior físicamente al detectar cierre doblado sin Forma: borde-aplanado', () => {
+    const foldedText = `OREJA
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v-6v: 12pb (12)
+Doblar y cerrar tomando ambos lados`;
+    const normalText = `OREJA
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v-6v: 12pb (12)`;
+    const fp = parseCrochetPattern(foldedText, DEFAULT_YARN_PALETTE);
+    expect(fp.hasErrors).toBe(false);
+    expect(fp.pieces[0].closeStyle).toBe('doblado');
+    const fs = solveCrochetPiece(fp.pieces[0], fp.pieces[0].rounds, 'X');
+    const ns = solveCrochetPiece(
+      parseCrochetPattern(normalText, DEFAULT_YARN_PALETTE).pieces[0],
+      parseCrochetPattern(normalText, DEFAULT_YARN_PALETTE).pieces[0].rounds,
+      'X'
+    );
+    const rimSpanX = (s: ReturnType<typeof solveCrochetPiece>) => {
+      const r = s.rings[s.rings.length - 1];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let j = 0; j < r.count; j += 1) {
+        const x = s.positions[(r.nodeStart + j) * 3];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+      return maxX - minX;
+    };
+    expect(rimSpanX(fs)).toBeLessThan(rimSpanX(ns) * 0.55);
+  });
+
+  it('responde físicamente a Relleno: firme vs sin-relleno y hunde cuencas con Tensar: ojos', () => {
+    const makeBall = (extra: string) => `BOLA
+${extra}
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-8v: 24pb (24)
+9v: (2pb, 1dism)×6 (18)
+10v: (1pb, 1dism)×6 (12)
+11v: 6dism (6)`;
+
+    const firm = solveCrochetPiece(
+      parseCrochetPattern(makeBall('Relleno: firme'), DEFAULT_YARN_PALETTE).pieces[0],
+      parseCrochetPattern(makeBall('Relleno: firme'), DEFAULT_YARN_PALETTE).pieces[0].rounds,
+      'X'
+    );
+    const unstuffed = solveCrochetPiece(
+      parseCrochetPattern(makeBall('Relleno: sin-relleno'), DEFAULT_YARN_PALETTE).pieces[0],
+      parseCrochetPattern(makeBall('Relleno: sin-relleno'), DEFAULT_YARN_PALETTE).pieces[0].rounds,
+      'X'
+    );
+    const calcApproxVol = (s: ReturnType<typeof solveCrochetPiece>) => {
+      let vol = 0;
+      for (let r = 0; r < s.rings.length; r += 1) {
+        const rr = s.rings[r];
+        let rSum = 0;
+        for (let j = 0; j < rr.count; j += 1) {
+          const idx = rr.nodeStart + j;
+          rSum += Math.hypot(s.positions[idx * 3] - s.centroidX, s.positions[idx * 3 + 2] - s.centroidZ);
+        }
+        const avgR = rSum / rr.count;
+        vol += avgR * avgR;
+      }
+      return vol * (s.height / s.rings.length);
+    };
+    expect(calcApproxVol(unstuffed)).toBeLessThan(calcApproxVol(firm));
+
+    // Soft sculpting tie: eyes on round 7 pulled closer together vs untied head
+    const tied = solveCrochetPiece(
+      parseCrochetPattern(makeBall('Tensar: ojos, 7v, 35%'), DEFAULT_YARN_PALETTE).pieces[0],
+      parseCrochetPattern(makeBall('Tensar: ojos, 7v, 35%'), DEFAULT_YARN_PALETTE).pieces[0].rounds,
+      'X'
+    );
+    const eyeSpan = (s: ReturnType<typeof solveCrochetPiece>) => {
+      const rr = s.rings[6];
+      const findByAz = (az: number) => {
+        let best = rr.nodeStart;
+        let bestDot = -Infinity;
+        const tx = Math.sin(az);
+        const tz = Math.cos(az);
+        for (let j = 0; j < rr.count; j += 1) {
+          const idx = rr.nodeStart + j;
+          const dx = s.positions[idx * 3] - s.centroidX;
+          const dz = s.positions[idx * 3 + 2] - s.centroidZ;
+          const d = Math.hypot(dx, dz) || 1;
+          const dot = (dx * tx + dz * tz) / d;
+          if (dot > bestDot) {
+            bestDot = dot;
+            best = idx;
+          }
+        }
+        return best;
+      };
+      const l = findByAz((28 * Math.PI) / 180);
+      const r = findByAz((-28 * Math.PI) / 180);
+      return Math.hypot(
+        s.positions[l * 3] - s.positions[r * 3],
+        s.positions[l * 3 + 1] - s.positions[r * 3 + 1],
+        s.positions[l * 3 + 2] - s.positions[r * 3 + 2]
+      );
+    };
+    expect(eyeSpan(tied)).toBeLessThan(eyeSpan(firm) * 0.9);
+  });
 });

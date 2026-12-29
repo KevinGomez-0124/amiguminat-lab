@@ -1,5 +1,6 @@
 import type {
   AttachZone,
+  CloseStyle,
   JoinType,
   LineStatus,
   LoopMode,
@@ -9,10 +10,13 @@ import type {
   PieceConnection,
   PieceOrientation,
   PieceShapeMode,
+  SculptingTie,
+  StartStyle,
   StitchBodyType,
   StitchShaping,
   StitchType,
   StitchUnit,
+  StuffingLevel,
   YarnColor,
 } from '../types/amigurumi';
 
@@ -338,6 +342,136 @@ function matchOrientationDirective(line: string): PieceOrientation | null {
     return 'abajo-arriba';
   }
   return null;
+}
+
+function matchStuffingDirective(line: string): StuffingLevel | null {
+  const m = line.trim().match(/^relleno\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]).replace(/\s+/g, '-');
+  if (val === 'auto' || val === 'automatico') return 'auto';
+  if (
+    val === 'firme' ||
+    val === 'alto' ||
+    val === 'completo' ||
+    val === 'duro' ||
+    val === 'bien-relleno'
+  ) {
+    return 'firme';
+  }
+  if (
+    val === 'ligero' ||
+    val === 'suave' ||
+    val === 'poco' ||
+    val === 'poquito' ||
+    val === 'medio'
+  ) {
+    return 'ligero';
+  }
+  if (
+    val === 'sin-relleno' ||
+    val === 'sin-rellenar' ||
+    val === 'no' ||
+    val === 'ninguno' ||
+    val === 'vacio' ||
+    val === 'nada' ||
+    val === '0'
+  ) {
+    return 'sin-relleno';
+  }
+  return null;
+}
+
+function matchCloseStyleDirective(line: string): CloseStyle | null {
+  const m = line.trim().match(/^cierre\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]).replace(/\s+/g, '-');
+  if (val === 'auto' || val === 'automatico') return 'auto';
+  if (
+    val === 'doblado' ||
+    val === 'doblar' ||
+    val === 'plano' ||
+    val === 'aplanado' ||
+    val === 'juntos' ||
+    val === 'doblar-y-cerrar'
+  ) {
+    return 'doblado';
+  }
+  if (val === 'anillo' || val === 'fruncido' || val === 'cerrado') return 'anillo';
+  if (val === 'abierto' || val === 'sin-cerrar') return 'abierto';
+  return null;
+}
+
+function matchBaseStyleDirective(line: string): StartStyle | null {
+  const m = line.trim().match(/^base\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const val = normalizeText(m[1]).replace(/\s+/g, '-');
+  if (val === 'auto' || val === 'automatico') return 'auto';
+  if (
+    val === 'cadena-oval' ||
+    val === 'oval' ||
+    val === 'ovalada' ||
+    val === 'cadena' ||
+    val === 'cadeneta'
+  ) {
+    return 'cadena-oval';
+  }
+  if (val === 'anillo' || val === 'am' || val === 'mr' || val === 'circular') {
+    return 'anillo';
+  }
+  return null;
+}
+
+function matchSculptingTieDirective(line: string): SculptingTie | null {
+  const m = line.trim().match(/^tensar\s*(?::\s*|\s+)(.+)$/i);
+  if (!m) return null;
+  const body = normalizeText(m[1]).trim();
+  const eyeMatch = body.match(
+    /^ojos?\s*[,;:\s]+(?:r(?:onda)?|v(?:uelta)?)?\s*(\d+)\s*v?(?:\s*[,;:\s]+(\d+(?:\.\d+)?)\s*%?)?$/
+  );
+  if (eyeMatch) {
+    const round = Math.max(1, Number(eyeMatch[1]));
+    const rawPct = eyeMatch[2] ? Number(eyeMatch[2]) : 26;
+    const ratio = Math.max(0.05, Math.min(0.65, rawPct > 1 ? rawPct / 100 : rawPct));
+    return { kind: 'eyes', roundA: round, roundB: round, pullRatio: ratio, azimuthDeg: 28 };
+  }
+  const ringMatch = body.match(
+    /^(?:r(?:onda)?|v(?:uelta)?)?\s*(\d+)\s*v?\s*[-–—a]\s*(?:r(?:onda)?|v(?:uelta)?)?\s*(\d+)\s*v?(?:\s*[,;:\s]+(\d+(?:\.\d+)?)\s*%?)?$/
+  );
+  if (ringMatch) {
+    const roundA = Math.max(1, Number(ringMatch[1]));
+    const roundB = Math.max(1, Number(ringMatch[2]));
+    const rawPct = ringMatch[3] ? Number(ringMatch[3]) : 25;
+    const ratio = Math.max(0.05, Math.min(0.65, rawPct > 1 ? rawPct / 100 : rawPct));
+    return { kind: 'rings', roundA, roundB, pullRatio: ratio };
+  }
+  return null;
+}
+
+function matchProseStuffingHint(line: string): StuffingLevel | null {
+  const norm = normalizeText(line);
+  if (!norm) return null;
+  if (/(?:sin\s+rellen(?:ar|o)|no\s+(?:se\s+)?rellen(?:a|ar)|dejar\s+sin\s+relleno)/.test(norm)) {
+    return 'sin-relleno';
+  }
+  if (
+    /(?:rellen(?:ar|o)\s+(?:liger(?:o|amente)|suave(?:mente)?|poquito|poco)|poco\s+relleno)/.test(
+      norm
+    )
+  ) {
+    return 'ligero';
+  }
+  if (/(?:rellen(?:ar|o)\s+(?:firme(?:mente)?|bien|bastante))/.test(norm)) {
+    return 'firme';
+  }
+  return null;
+}
+
+function matchFoldCloseProse(line: string): boolean {
+  const norm = normalizeText(line);
+  if (!norm) return false;
+  return /(?:dobla(?:r)?(?:\s+por\s+la\s+mitad)?\s+(?:y\s+)?(?:cierra|cerrar|teje(?:r)?|unir)|cerrar\s+(?:doblando|tomando\s+ambos\s+lados|juntando\s+ambos\s+lados|uniendo\s+ambos\s+lados)|dobla(?:r)?\s+el\s+borde\s+y\s+cerrar)/.test(
+    norm
+  );
 }
 
 function matchEyesDirective(line: string): [number, number] | null {
@@ -799,6 +933,7 @@ interface ParseRoundState {
   unknownTokens: string[];
   hadTrailingLoopOverride: boolean;
   sawTurnInstruction: boolean;
+  sawOvalChainHint: boolean;
 }
 
 function pushStitchUnits(
@@ -918,6 +1053,17 @@ function parseExpression(
 
     const rest = expr.slice(i);
 
+    // Native oval chain hint phrases (must run BEFORE inlineConColor and turnMatch so "en la 2da cad:" or "por el otro lado de la cadena" never trigger color or flat 'filas')
+    const ovalChainHintMatch = rest.match(
+      /^(?:(?:empezando|comenzando|iniciando|desde|a\s+partir\s+de)\s+)?(?:en\s+)?(?:la\s+(?:2(?:da|ª|º)?|segunda)\s+cad(?:eneta|ena)?|(?:por\s+el\s+otro\s+lado|al\s+otro\s+lado|alrededor)\s+de\s+la\s+cad(?:eneta|ena)?|en\s+la\s+[uú]ltima\s+cad(?:eneta|ena)?)\s*:?(?=$|[\s,;+·•|.)])/i
+    );
+    if (ovalChainHintMatch) {
+      state.sawOvalChainHint = true;
+      lastWasStitch = false;
+      i += ovalChainHintMatch[0].length;
+      continue;
+    }
+
     // Inline "Con verde:" / "En color rojo:" directive (must run before fillerMatch consumes "con")
     const inlineConColor = rest.match(
       /^(?:con|en)\s+(?:color\s+|hilo\s+)?([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]{0,24}?)\s*:/i
@@ -1001,6 +1147,7 @@ function parseExpression(
         unknownTokens: [],
         hadTrailingLoopOverride: false,
         sawTurnInstruction: false,
+        sawOvalChainHint: false,
       };
       parseExpression(inner, probeState, palette, depth + 1, context);
       const isStitchCluster =
@@ -1026,6 +1173,7 @@ function parseExpression(
             }
           }
           if (probeState.sawTurnInstruction) state.sawTurnInstruction = true;
+          if (probeState.sawOvalChainHint) state.sawOvalChainHint = true;
           state.colorName = probeState.colorName;
           state.colorHex = probeState.colorHex;
           state.lastBatchStart = groupStart;
@@ -1584,6 +1732,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     ribsCount: number;
     shapeMode: PieceShapeMode;
     orientation: PieceOrientation;
+    stuffingLevel: StuffingLevel;
+    closeStyle: CloseStyle;
+    startStyle: StartStyle;
+    sculptingTies: SculptingTie[];
     eyeRowRange: [number, number] | null;
     noseRowRange: [number, number] | null;
     noseColorHex: string | null;
@@ -1609,7 +1761,11 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     noseRowRange: [number, number] | null = null,
     noseColorHex: string | null = null,
     eyebrowColorHex: string | null = null,
-    mouthColorHex: string | null = null
+    mouthColorHex: string | null = null,
+    stuffingLevel: StuffingLevel = 'auto',
+    closeStyle: CloseStyle = 'auto',
+    startStyle: StartStyle = 'auto',
+    sculptingTies: SculptingTie[] = []
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -1623,6 +1779,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       ribsCount,
       shapeMode,
       orientation,
+      stuffingLevel,
+      closeStyle,
+      startStyle,
+      sculptingTies: sculptingTies.map((t) => ({ ...t })),
       eyeRowRange,
       noseRowRange,
       noseColorHex,
@@ -1669,7 +1829,11 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         p.noseRowRange,
         p.noseColorHex,
         p.eyebrowColorHex,
-        p.mouthColorHex
+        p.mouthColorHex,
+        p.stuffingLevel,
+        p.closeStyle,
+        p.startStyle,
+        p.sculptingTies
       );
     } else if (lineStatuses[p.lineStatusIndex]) {
       lineStatuses[p.lineStatusIndex].kind = 'comment';
@@ -1730,6 +1894,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       unknownTokens: [],
       hadTrailingLoopOverride: false,
       sawTurnInstruction: false,
+      sawOvalChainHint: false,
     };
 
     parseExpression(exprBody, state, palette, 0, { prevProduced, declaredCount });
@@ -1746,6 +1911,26 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       state.consumedCount === 0 &&
       state.stitches.length > 0 &&
       state.stitches.every((s) => s.type === 'cad');
+
+    const prevRoundObj =
+      targetPiece.rounds.length === 1 ? targetPiece.rounds[0] : null;
+    const prevWasPureChain =
+      prevRoundObj !== null &&
+      prevRoundObj.stitches.length >= 3 &&
+      prevRoundObj.stitches.every((s) => s.type === 'cad');
+    const isOvalChainSecondRound =
+      prevWasPureChain &&
+      targetPiece.shapeMode !== 'filas' &&
+      !state.sawTurnInstruction &&
+      prevProduced !== null &&
+      (targetPiece.startStyle === 'cadena-oval' ||
+        state.sawOvalChainHint ||
+        (state.consumedCount > prevProduced &&
+          state.consumedCount >= Math.max(4, 2 * prevProduced - 4) &&
+          state.consumedCount <= 2 * prevProduced));
+    if (isOvalChainSecondRound && (!targetPiece.startStyle || targetPiece.startStyle === 'auto')) {
+      targetPiece.startStyle = 'cadena-oval';
+    }
 
     const avgHeight =
       state.stitches.length > 0
@@ -1777,7 +1962,15 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         );
       }
 
-      if (
+      if (isOvalChainSecondRound && rNum === startRound && expectedBase !== null) {
+        const minOvalBase = Math.max(4, 2 * expectedBase - 4);
+        const maxOvalBase = 2 * expectedBase;
+        if (state.consumedCount < minOvalBase || state.consumedCount > maxOvalBase) {
+          messages.push(
+            `Consume ${state.consumedCount} pts base en cadena oval, esperado entre ${minOvalBase} y ${maxOvalBase} pts`
+          );
+        }
+      } else if (
         expectedBase !== null &&
         !state.isMagicRing &&
         !startsOnlyWithChain &&
@@ -1958,6 +2151,98 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    const stuffingVal = matchStuffingDirective(trimmed);
+    if (stuffingVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.stuffingLevel = stuffingVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.stuffingLevel = stuffingVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Relleno: ${stuffingVal}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const closeVal = matchCloseStyleDirective(trimmed);
+    if (closeVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.closeStyle = closeVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.closeStyle = closeVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Cierre: ${closeVal}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const baseStyleVal = matchBaseStyleDirective(trimmed);
+    if (baseStyleVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.startStyle = baseStyleVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.startStyle = baseStyleVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Base: ${baseStyleVal}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const tieVal = matchSculptingTieDirective(trimmed);
+    if (tieVal !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.sculptingTies.push(tieVal);
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        if (!currentPiece!.sculptingTies) currentPiece!.sculptingTies = [];
+        currentPiece!.sculptingTies.push(tieVal);
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary:
+          tieVal.kind === 'eyes'
+            ? `Tensar ojos (${tieVal.roundA}v, ${Math.round(tieVal.pullRatio * 100)}%)`
+            : `Tensar ${tieVal.roundA}v-${tieVal.roundB}v (${Math.round(tieVal.pullRatio * 100)}%)`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     const eyesVal = matchEyesDirective(trimmed);
     if (eyesVal !== null) {
       const activePiece = getCurrentPiece();
@@ -2099,6 +2384,49 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    // Auto-detect folded flat closing prose BEFORE implicit round extraction (so "Doblar y cerrar con 4pb" does not fail base count)
+    if (matchFoldCloseProse(trimmed)) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.closeStyle = 'doblado';
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        if (!currentPiece) {
+          ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        }
+        currentPiece!.closeStyle = 'doblado';
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: 'Cierre doblado',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    // Auto-detect stuffing density prose ("sin rellenar", "relleno ligero", "rellenar firme")
+    const proseStuffing = matchProseStuffingHint(trimmed);
+    if (proseStuffing !== null) {
+      if (pendingPieceHeader) {
+        pendingPieceHeader.stuffingLevel = proseStuffing;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else {
+        const activePiece = getCurrentPiece();
+        if (activePiece) activePiece.stuffingLevel = proseStuffing;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Relleno: ${proseStuffing}`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     // Unnumbered / closing prose rounds (e.g. "Cierra con dis × 6 y remata", "Con verde: MR → 6 pb (6)")
     const proseCandidate = extractImplicitRoundExpr(trimmed);
     if (proseCandidate) {
@@ -2122,6 +2450,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         unknownTokens: [],
         hadTrailingLoopOverride: false,
         sawTurnInstruction: false,
+        sawOvalChainHint: false,
       };
       let probeDeclared: number | null = null;
       let cleanProbe = proseCandidate;
@@ -2189,6 +2518,10 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         ribsCount: 0,
         shapeMode: 'normal',
         orientation: 'abajo-arriba',
+        stuffingLevel: 'auto',
+        closeStyle: 'auto',
+        startStyle: 'auto',
+        sculptingTies: [],
         eyeRowRange: null,
         noseRowRange: null,
         noseColorHex: null,

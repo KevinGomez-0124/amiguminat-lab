@@ -1,8 +1,11 @@
 import type {
   AttachZone,
+  CloseStyle,
   JoinType,
   PieceOrientation,
   PieceShapeMode,
+  StartStyle,
+  StuffingLevel,
   YarnColor,
 } from '../types/amigurumi';
 import { normalizeText, parseCrochetPattern } from './crochetParser';
@@ -37,6 +40,26 @@ const ORIENTATION_OPTIONS: Array<{ value: PieceOrientation; detail: string }> = 
   { value: 'abajo-arriba', detail: 'Estándar vertical (base → arriba)' },
   { value: 'arriba-abajo', detail: 'Tejida desde coronilla hacia la base' },
   { value: 'horizontal', detail: 'Tejida desde el hocico hacia la nuca' },
+];
+
+const STUFFING_OPTIONS: Array<{ value: StuffingLevel; detail: string }> = [
+  { value: 'firme', detail: 'Relleno firme: volumen completo (cuerpo/cabeza)' },
+  { value: 'ligero', detail: 'Relleno ligero: forma suave y flexible' },
+  { value: 'sin-relleno', detail: 'Sin relleno: paredes planas / orejas / alas' },
+  { value: 'auto', detail: 'Inferir automáticamente según cierre y forma' },
+];
+
+const CLOSE_OPTIONS: Array<{ value: CloseStyle; detail: string }> = [
+  { value: 'doblado', detail: 'Doblar y cerrar tomando ambos lados (pinza real)' },
+  { value: 'anillo', detail: 'Cerrar frunciendo en anillo con aguja' },
+  { value: 'abierto', detail: 'Dejar borde abierto para coser' },
+  { value: 'auto', detail: 'Detectar automáticamente según la última vuelta' },
+];
+
+const BASE_OPTIONS: Array<{ value: StartStyle; detail: string }> = [
+  { value: 'cadena-oval', detail: 'Inicio ovalado trabajando ambos lados de la cadeneta' },
+  { value: 'anillo', detail: 'Inicio circular en anillo mágico (am/mr)' },
+  { value: 'auto', detail: 'Detectar automáticamente desde 1v y 2v' },
 ];
 
 const SHAPE_OPTIONS: Array<{ value: PieceShapeMode; detail: string }> = [
@@ -255,6 +278,99 @@ export function getPatternAutocomplete(
     };
   }
 
+  // 2c. After "Relleno:"
+  const stuffingMatch = lineBefore.match(/^\s*relleno\s*:\s*([A-Za-záéíóúñ\- ]*)$/i);
+  if (stuffingMatch) {
+    const query = stuffingMatch[1].trim();
+    const replaceStart = safeCursor - query.length;
+    return {
+      items: STUFFING_OPTIONS.filter((o) => matchesPrefix(query, [o.value, o.detail])).map((o) => ({
+        id: `stuff-${o.value}`,
+        label: o.value,
+        insertText: o.value,
+        detail: o.detail,
+        badge: 'Relleno',
+        kind: 'shape',
+      })),
+      replaceStart,
+      replaceEnd: safeCursor,
+      contextLabel: 'Nivel de relleno físico',
+      activePieceName,
+      prevProduced,
+      remainingBase: null,
+      mode: 'shape',
+    };
+  }
+
+  // 2d. After "Cierre:"
+  const closeMatch = lineBefore.match(/^\s*cierre\s*:\s*([A-Za-záéíóúñ\- ]*)$/i);
+  if (closeMatch) {
+    const query = closeMatch[1].trim();
+    const replaceStart = safeCursor - query.length;
+    return {
+      items: CLOSE_OPTIONS.filter((o) => matchesPrefix(query, [o.value, o.detail])).map((o) => ({
+        id: `close-${o.value}`,
+        label: o.value,
+        insertText: o.value,
+        detail: o.detail,
+        badge: 'Cierre',
+        kind: 'shape',
+      })),
+      replaceStart,
+      replaceEnd: safeCursor,
+      contextLabel: 'Estilo de cierre',
+      activePieceName,
+      prevProduced,
+      remainingBase: null,
+      mode: 'shape',
+    };
+  }
+
+  // 2e. After "Base:"
+  const baseMatch = lineBefore.match(/^\s*base\s*:\s*([A-Za-záéíóúñ\- ]*)$/i);
+  if (baseMatch) {
+    const query = baseMatch[1].trim();
+    const replaceStart = safeCursor - query.length;
+    return {
+      items: BASE_OPTIONS.filter((o) => matchesPrefix(query, [o.value, o.detail])).map((o) => ({
+        id: `base-${o.value}`,
+        label: o.value,
+        insertText: o.value,
+        detail: o.detail,
+        badge: 'Base',
+        kind: 'shape',
+      })),
+      replaceStart,
+      replaceEnd: safeCursor,
+      contextLabel: 'Tipo de inicio',
+      activePieceName,
+      prevProduced,
+      remainingBase: null,
+      mode: 'shape',
+    };
+  }
+
+  // 2f. After "Tensar:"
+  const tieMatch = lineBefore.match(/^\s*tensar\s*:\s*([A-Za-záéíóúñ0-9,\-% ]*)$/i);
+  if (tieMatch) {
+    const query = tieMatch[1].trim();
+    const replaceStart = safeCursor - query.length;
+    const tieOptions: AutocompleteItem[] = [
+      { id: 'tie-eyes', label: 'ojos, 8v, 28%', insertText: 'ojos, 8v, 28%', detail: 'Hundir cuencas de ojos con hilo tensor interno', badge: 'Tensor', kind: 'directive' },
+      { id: 'tie-rings', label: '6v-12v, 25%', insertText: '6v-12v, 25%', detail: 'Acercar dos vueltas para esculpir volumen', badge: 'Tensor', kind: 'directive' },
+    ];
+    return {
+      items: tieOptions.filter((o) => matchesPrefix(query, [o.label, o.detail])),
+      replaceStart,
+      replaceEnd: safeCursor,
+      contextLabel: 'Esculpido interno (tensores)',
+      activePieceName,
+      prevProduced,
+      remainingBase: null,
+      mode: 'shape',
+    };
+  }
+
   // 3. After "Conectar:" / "Unir a:" / "Coser a:"
   const connectMatch = lineBefore.match(/^\s*(?:conectar|unir\s+a|coser\s+a)\s*:\s*(.*)$/i);
   if (connectMatch) {
@@ -275,7 +391,7 @@ export function getPatternAutocomplete(
         const trimmed = headerMatchLines[i].trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         if (
-          /^(?:color|hilo|forma|sentido|eje|orientaci[oó]n|ojos?|nariz|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
+          /^(?:color|hilo|forma|sentido|eje|orientaci[oó]n|relleno|cierre|base|tensar|ojos?|nariz|cejas?|boca|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
             trimmed
           )
         ) {
@@ -564,7 +680,11 @@ export function getPatternAutocomplete(
     { id: 'dir-nariz-color', label: 'Nariz: negro', insertText: 'Nariz: negro', detail: 'Bordar nariz ovalada sobre el hocico o cabeza', badge: 'Nariz', kind: 'directive' },
     { id: 'dir-cejas', label: 'Cejas: negro', insertText: 'Cejas: negro', detail: 'Bordar cejas curvas sobre los ojos', badge: 'Cejas', kind: 'directive' },
     { id: 'dir-boca', label: 'Boca: rojo', insertText: 'Boca: rojo', detail: 'Bordar sonrisa pequeña en hocico o cabeza', badge: 'Boca', kind: 'directive' },
-    { id: 'dir-gajos', label: 'Gajos: 6', insertText: 'Gajos: 6', detail: 'Esculpir 6 gajos tipo calabaza', badge: 'Gajos', kind: 'directive' }
+    { id: 'dir-gajos', label: 'Gajos: 6', insertText: 'Gajos: 6', detail: 'Esculpir 6 gajos tipo calabaza', badge: 'Gajos', kind: 'directive' },
+    { id: 'dir-relleno', label: 'Relleno: ', insertText: 'Relleno: ', detail: 'firme, ligero o sin-relleno (volumen físico)', badge: 'Física', kind: 'directive' },
+    { id: 'dir-cierre', label: 'Cierre: ', insertText: 'Cierre: ', detail: 'doblado (pinza real), anillo o abierto', badge: 'Física', kind: 'directive' },
+    { id: 'dir-base', label: 'Base: ', insertText: 'Base: ', detail: 'cadena-oval o anillo mágico', badge: 'Base', kind: 'directive' },
+    { id: 'dir-tensar', label: 'Tensar: ', insertText: 'Tensar: ', detail: 'Hilos internos (ojos, 8v, 28% o 6v-12v, 25%)', badge: 'Tensor', kind: 'directive' }
   );
 
   // Piece header templates

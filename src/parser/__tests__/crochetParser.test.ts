@@ -5,6 +5,7 @@ import {
   PATTERN_PRESETS,
 } from '../../data/defaultPattern';
 import { parseCrochetPattern } from '../crochetParser';
+import { parseToVisualModel, serializeVisualModel } from '../patternSerializer';
 
 describe('parseCrochetPattern', () => {
   it('valida correctamente los 6 presets (jirafa, pinguino, pulpo, bolita, curva, calabaza) sin errores', () => {
@@ -498,5 +499,80 @@ Boca: pequeña línea roja
     expect(parsed.pieces[2].noseColorHex).toBe('#1F1F22');
     expect(parsed.pieces[2].eyebrowColorHex).toBe('#1F1F22');
     expect(parsed.pieces[2].mouthColorHex).toBe('#C41E24');
+  });
+
+  it('parsea cadena oval nativa sin marcar filas y sin error de conteo en vuelta 2', () => {
+    const oval = `HOCICO
+1v: 6cad (6)
+2v: desde la 2da cad: 1aum, 3pb, 1aum3, 3pb, 1pb (12)
+3v-5v: 12pb (12)`;
+    const parsed = parseCrochetPattern(oval, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[0].startStyle).toBe('cadena-oval');
+    expect(parsed.pieces[0].shapeMode).toBe('normal');
+    expect(parsed.pieces[0].rounds[1].producedCount).toBe(12);
+  });
+
+  it('reconoce directivas y prosa de relleno, cierre doblado y tensores internos', () => {
+    const pattern = `OREJA
+Relleno: sin-relleno
+1v: am de 6pb (6)
+2v: 6aum (12)
+Doblar y cerrar tomando ambos lados
+
+BRAZO
+Sin rellenar
+Cierre: doblado
+1v: am de 6pb (6)
+2v: 6aum (12)
+
+CABEZA
+Rellenar firme
+Tensar: ojos, 8v, 30%
+Tensar: 5v-10v, 25%
+1v: am de 6pb (6)
+
+COJIN
+Relleno ligero
+1v: am de 6pb (6)`;
+
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    expect(parsed.pieces[0].stuffingLevel).toBe('sin-relleno');
+    expect(parsed.pieces[0].closeStyle).toBe('doblado');
+    expect(parsed.pieces[1].stuffingLevel).toBe('sin-relleno');
+    expect(parsed.pieces[1].closeStyle).toBe('doblado');
+    expect(parsed.pieces[2].stuffingLevel).toBe('firme');
+    expect(parsed.pieces[2].sculptingTies).toEqual([
+      { kind: 'eyes', roundA: 8, roundB: 8, pullRatio: 0.3, azimuthDeg: 28 },
+      { kind: 'rings', roundA: 5, roundB: 10, pullRatio: 0.25 },
+    ]);
+    expect(parsed.pieces[3].stuffingLevel).toBe('ligero');
+  });
+
+  it('conserva Base, Relleno, Cierre y Tensar en round-trip de patternSerializer', () => {
+    const original = `CABEZA
+Color: amarillo
+Base: cadena-oval
+Relleno: firme
+Cierre: doblado
+Tensar: ojos, 4v, 30%
+Tensar: 2v-5v, 20%
+1v: 6cad (6)
+2v: 1aum, 3pb, 1aum3, 3pb, 1pb (12)
+3v-5v: 12pb (12)`;
+    const visual = parseToVisualModel(original, DEFAULT_YARN_PALETTE);
+    const serialized = serializeVisualModel(visual);
+    expect(serialized).toContain('Base: cadena-oval');
+    expect(serialized).toContain('Relleno: firme');
+    expect(serialized).toContain('Cierre: doblado');
+    expect(serialized).toContain('Tensar: ojos, 4v, 30%');
+    expect(serialized).toContain('Tensar: 2v-5v, 20%');
+    const reparsed = parseCrochetPattern(serialized, DEFAULT_YARN_PALETTE);
+    expect(reparsed.hasErrors).toBe(false);
+    expect(reparsed.pieces[0].startStyle).toBe('cadena-oval');
+    expect(reparsed.pieces[0].stuffingLevel).toBe('firme');
+    expect(reparsed.pieces[0].closeStyle).toBe('doblado');
+    expect(reparsed.pieces[0].sculptingTies).toHaveLength(2);
   });
 });

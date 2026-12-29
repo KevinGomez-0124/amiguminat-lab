@@ -363,6 +363,80 @@ function bendSolvedLimb(
   return { ...solved, positions, normals };
 }
 
+function conformOpenRimToParent(
+  child: SolvedPiece,
+  childWorldMat: THREE.Matrix4,
+  parentFull: SolvedPiece,
+  parentWorldMat: THREE.Matrix4,
+  sampleSurf: (
+    parent: SolvedPiece,
+    targetY: number,
+    azimuthRad: number
+  ) => { pos: THREE.Vector3; norm: THREE.Vector3 }
+): SolvedPiece {
+  if (
+    child.rings.length < 3 ||
+    child.hasTopCap ||
+    child.isOpenRows ||
+    child.shapeMode === 'parche' ||
+    child.shapeMode === 'hoja' ||
+    child.shapeMode === 'bufanda'
+  ) {
+    return child;
+  }
+
+  const positions = new Float32Array(child.positions);
+  const normals = new Float32Array(child.normals);
+  const invChildMat = childWorldMat.clone().invert();
+  const invParentMat = parentWorldMat.clone().invert();
+  const maxShift = Math.max(0.08, child.maxRadius * 0.55);
+
+  const curChild = new THREE.Vector3();
+  const worldPt = new THREE.Vector3();
+  const parentLocal = new THREE.Vector3();
+  const targetParent = new THREE.Vector3();
+  const targetChild = new THREE.Vector3();
+  const delta = new THREE.Vector3();
+
+  const rimPasses: Array<{ ringIdx: number; weight: number }> = [
+    { ringIdx: child.rings.length - 1, weight: 0.78 },
+    { ringIdx: child.rings.length - 2, weight: 0.28 },
+  ];
+
+  for (const pass of rimPasses) {
+    const rr = child.rings[pass.ringIdx];
+    for (let j = 0; j < rr.count; j += 1) {
+      const idx = (rr.nodeStart + j) * 3;
+      curChild.set(positions[idx], positions[idx + 1], positions[idx + 2]);
+      worldPt.copy(curChild).applyMatrix4(childWorldMat);
+      parentLocal.copy(worldPt).applyMatrix4(invParentMat);
+
+      const localY = Math.max(
+        0.02 * parentFull.height,
+        Math.min(0.98 * parentFull.height, parentLocal.y)
+      );
+      const az = Math.atan2(
+        parentLocal.x - parentFull.centroidX,
+        parentLocal.z - parentFull.centroidZ
+      );
+      const surf = sampleSurf(parentFull, localY, az);
+      targetParent.copy(surf.pos).addScaledVector(surf.norm, -0.05);
+      targetChild.copy(targetParent).applyMatrix4(parentWorldMat).applyMatrix4(invChildMat);
+
+      delta.subVectors(targetChild, curChild);
+      const dLen = delta.length();
+      if (dLen > maxShift) {
+        delta.multiplyScalar(maxShift / dLen);
+      }
+      positions[idx] += delta.x * pass.weight;
+      positions[idx + 1] += delta.y * pass.weight;
+      positions[idx + 2] += delta.z * pass.weight;
+    }
+  }
+
+  return { ...child, positions, normals };
+}
+
 function buildPieceFabricGeometry(
   solved: SolvedPiece,
   puffScale = 1.0
@@ -419,12 +493,20 @@ function buildPieceFabricGeometry(
       solved.positions[solved.bottomCapNode * 3 + 1],
       solved.positions[solved.bottomCapNode * 3 + 2]
     );
+    const bnIdx = solved.bottomCapNode * 3;
+    const rawBN = new THREE.Vector3(
+      solved.normals[bnIdx] ?? 0,
+      solved.normals[bnIdx + 1] ?? -1,
+      solved.normals[bnIdx + 2] ?? 0
+    );
     const centerN =
-      solved.orientation === 'horizontal'
-        ? new THREE.Vector3(0, 0, 1)
-        : solved.orientation === 'arriba-abajo'
-          ? new THREE.Vector3(0, 1, 0)
-          : new THREE.Vector3(0, -1, 0);
+      rawBN.lengthSq() > 1e-4
+        ? rawBN.normalize()
+        : solved.orientation === 'horizontal'
+          ? new THREE.Vector3(0, 0, 1)
+          : solved.orientation === 'arriba-abajo'
+            ? new THREE.Vector3(0, 1, 0)
+            : new THREE.Vector3(0, -1, 0);
 
     for (let j = 0; j < r0.count; j += 1) {
       const unit = r0.round.stitches[j];
@@ -589,12 +671,20 @@ function buildPieceFabricGeometry(
       solved.positions[solved.topCapNode * 3 + 1],
       solved.positions[solved.topCapNode * 3 + 2]
     );
+    const tnIdx = solved.topCapNode * 3;
+    const rawTN = new THREE.Vector3(
+      solved.normals[tnIdx] ?? 0,
+      solved.normals[tnIdx + 1] ?? 1,
+      solved.normals[tnIdx + 2] ?? 0
+    );
     const topN =
-      solved.orientation === 'horizontal'
-        ? new THREE.Vector3(0, 0, -1)
-        : solved.orientation === 'arriba-abajo'
-          ? new THREE.Vector3(0, -1, 0)
-          : new THREE.Vector3(0, 1, 0);
+      rawTN.lengthSq() > 1e-4
+        ? rawTN.normalize()
+        : solved.orientation === 'horizontal'
+          ? new THREE.Vector3(0, 0, -1)
+          : solved.orientation === 'arriba-abajo'
+            ? new THREE.Vector3(0, -1, 0)
+            : new THREE.Vector3(0, 1, 0);
 
     for (let j = 0; j < lastRing.count; j += 1) {
       const unit = lastRing.round.stitches[j];
@@ -729,7 +819,16 @@ function makePieceCacheKey(
   shapeMode: PieceShapeMode
 ): string {
   const orient = piece.orientation ?? 'abajo-arriba';
-  let sig = `${piece.id}|${piece.ribsCount}|${shapeMode}|${orient}|${visibleCount}|${stitchStyle}`;
+  const stuff = piece.stuffingLevel ?? 'auto';
+  const close = piece.closeStyle ?? 'auto';
+  const start = piece.startStyle ?? 'auto';
+  const tiesSig =
+    piece.sculptingTies && piece.sculptingTies.length > 0
+      ? piece.sculptingTies
+          .map((t) => `${t.kind[0]}${t.roundA}-${t.roundB}:${Math.round(t.pullRatio * 100)}`)
+          .join(',')
+      : '';
+  let sig = `${piece.id}|${piece.ribsCount}|${shapeMode}|${orient}|${stuff}|${close}|${start}|${tiesSig}|${visibleCount}|${stitchStyle}`;
   for (let i = 0; i < visibleCount; i += 1) {
     const r = piece.rounds[i];
     sig += `|${r.roundNumber}:${r.producedCount}:${r.consumedCount}:${r.loopMode}:${r.colorHex}`;
@@ -3348,7 +3447,15 @@ export class CrochetScene3D {
             if (sIdx === 0) {
               worldMatricesById.set(conn.pieceId, cMat);
             }
-            this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+            const earToRender =
+              conn.joinType === 'cosido' &&
+              conn.shapeMode !== 'filas' &&
+              entry.built.rings.length === entry.full.rings.length
+                ? conformOpenRimToParent(entry.built, cMat, pFull, parentMatrix, (p, y, az) =>
+                    this.sampleParentSurface(p, y, az)
+                  )
+                : entry.built;
+            this.appendSolvedPiece(earToRender, cMat, options.renderMode);
 
             if (options.renderMode === 'connections') {
               this.addConnectionMarker(worldSurf, anchorWorld, false);
@@ -3493,7 +3600,14 @@ export class CrochetScene3D {
         );
         const cMat = makeQuatAnchoredTransform(anchorWorld, quat, [0, entry.full.height, 0]);
         worldMatricesById.set(conn.pieceId, cMat);
-        this.appendSolvedPiece(entry.built, cMat, options.renderMode);
+        const frontToRender =
+          conn.joinType === 'cosido' &&
+          entry.built.rings.length === entry.full.rings.length
+            ? conformOpenRimToParent(entry.built, cMat, pFull, parentMatrix, (p, y, az) =>
+                this.sampleParentSurface(p, y, az)
+              )
+            : entry.built;
+        this.appendSolvedPiece(frontToRender, cMat, options.renderMode);
         if (conn.role === 'snout' && (entry.piece.noseColorHex || entry.piece.noseRowRange || entry.piece.mouthColorHex)) {
           this.addSnoutDetails(cMat, entry.full, entry.piece, outDir, entry.visibleCount);
         }

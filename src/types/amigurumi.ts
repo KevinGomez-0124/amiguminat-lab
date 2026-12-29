@@ -49,6 +49,20 @@ export type YarnFiberId = 'algodon' | 'chenille' | 'macrame' | 'acrilico';
 
 export type PieceOrientation = 'abajo-arriba' | 'arriba-abajo' | 'horizontal';
 
+export type StuffingLevel = 'auto' | 'firme' | 'ligero' | 'sin-relleno';
+
+export type CloseStyle = 'auto' | 'abierto' | 'anillo' | 'doblado';
+
+export type StartStyle = 'auto' | 'anillo' | 'cadena-oval';
+
+export interface SculptingTie {
+  kind: 'eyes' | 'rings';
+  roundA: number;
+  roundB: number;
+  pullRatio: number;
+  azimuthDeg?: number;
+}
+
 export type PieceShapeMode =
   | 'normal'
   | 'borde-aplanado'
@@ -136,6 +150,10 @@ export interface ParsedPiece {
   ribsCount: number;
   shapeMode: PieceShapeMode;
   orientation: PieceOrientation;
+  stuffingLevel?: StuffingLevel;
+  closeStyle?: CloseStyle;
+  startStyle?: StartStyle;
+  sculptingTies?: SculptingTie[];
   eyeRowRange?: [number, number] | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
