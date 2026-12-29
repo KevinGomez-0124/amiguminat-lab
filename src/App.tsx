@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_GIRAFFE_PATTERN,
   DEFAULT_YARN_PALETTE,
   PATTERN_PRESETS,
   type PatternPresetId,
 } from './data/defaultPattern';
+import { resolveAssemblyGraph } from './engine/assemblyGraph';
 import {
   calculateCostBreakdown,
   DEFAULT_COST_CONFIG,
@@ -12,9 +13,11 @@ import {
   YARN_FIBERS,
 } from './engine/costEngine';
 import { normalizeText, parseCrochetPattern } from './parser/crochetParser';
+import { parseToVisualModel, serializeVisualModel } from './parser/patternSerializer';
 import type {
   CostConfig,
   EyeStyle,
+  PieceConnection,
   RenderMode,
   StitchStyle,
   YarnColor,
@@ -31,6 +34,8 @@ export function App() {
   const [palette, setPalette] = useState<YarnColor[]>(DEFAULT_YARN_PALETTE);
   const [costConfig, setCostConfig] = useState<CostConfig>(DEFAULT_COST_CONFIG);
   const [selectedPieceId, setSelectedPieceId] = useState<string | 'all'>('all');
+  const [editAssemblyMode, setEditAssemblyMode] = useState<boolean>(false);
+  const [editingAssemblyPieceId, setEditingAssemblyPieceId] = useState<string | null>(null);
   const [showEyes, setShowEyes] = useState<boolean>(true);
   const [eyeStyle, setEyeStyle] = useState<EyeStyle>('realista');
   const [stitchStyle, setStitchStyle] = useState<StitchStyle>('X');
@@ -58,6 +63,15 @@ export function App() {
     const exists = parsed.pieces.some((p) => p.id === selectedPieceId);
     return exists ? selectedPieceId : 'all';
   }, [parsed.pieces, selectedPieceId]);
+
+  const effectiveEditingAssemblyPieceId = useMemo(() => {
+    if (!editAssemblyMode || effectiveSelectedPieceId !== 'all' || !editingAssemblyPieceId) {
+      return null;
+    }
+    return parsed.pieces.some((p) => p.id === editingAssemblyPieceId)
+      ? editingAssemblyPieceId
+      : null;
+  }, [editAssemblyMode, effectiveSelectedPieceId, editingAssemblyPieceId, parsed.pieces]);
 
   const totalVisibleRounds = useMemo(() => {
     if (effectiveSelectedPieceId === 'all') {
@@ -100,6 +114,43 @@ export function App() {
     prevPatternSigRef.current = patternSig;
   }, [totalVisibleRounds, effectiveSelectedPieceId, patternSig, maxRoundsToShow]);
 
+  const handleUpdatePieceConnection = useCallback(
+    (pieceId: string, patch: Partial<PieceConnection>) => {
+      const graph = resolveAssemblyGraph(parsed);
+      const node = graph.byId.get(pieceId);
+      const visualPieces = parseToVisualModel(patternText, palette);
+      const target = visualPieces.find((vp) => vp.id === pieceId);
+      if (!target) return;
+
+      const base: PieceConnection = target.connection ?? {
+        parentName: node?.parentName ?? null,
+        zone: node?.zone ?? 'lados',
+        joinType: node?.joinType ?? 'cosido',
+        heightRatio: node?.heightRatio,
+        insertDepth: node?.insertDepth,
+        angleDeg: node?.angleDeg,
+        attachRowRange: node?.attachRowRange ?? null,
+        azimuthOffsetStitches: node?.azimuthOffsetStitches,
+        explicit: true,
+      };
+      target.connection = {
+        ...base,
+        ...patch,
+        explicit: true,
+      };
+      setPatternText(serializeVisualModel(visualPieces));
+    },
+    [parsed, patternText, palette]
+  );
+
+  const handleSelectedPieceChange = (next: string | 'all') => {
+    setSelectedPieceId(next);
+    if (next !== 'all') {
+      setEditAssemblyMode(false);
+      setEditingAssemblyPieceId(null);
+    }
+  };
+
   const handleUpdateColorHex = (id: string, hex: string) => {
     setPalette((prev) => prev.map((c) => (c.id === id ? { ...c, hex } : c)));
   };
@@ -141,6 +192,8 @@ export function App() {
     setActivePreset(presetId);
     setPatternText(preset.pattern);
     setSelectedPieceId('all');
+    setEditAssemblyMode(false);
+    setEditingAssemblyPieceId(null);
     setRenderMode('fabric');
   };
 
@@ -149,6 +202,8 @@ export function App() {
     setPalette(DEFAULT_YARN_PALETTE);
     setPatternText(DEFAULT_GIRAFFE_PATTERN);
     setSelectedPieceId('all');
+    setEditAssemblyMode(false);
+    setEditingAssemblyPieceId(null);
     setShowEyes(true);
     setEyeStyle('realista');
     setStitchStyle('X');
@@ -181,7 +236,7 @@ export function App() {
         <Viewer3DPanel
           pattern={parsed}
           selectedPieceId={effectiveSelectedPieceId}
-          onSelectedPieceChange={setSelectedPieceId}
+          onSelectedPieceChange={handleSelectedPieceChange}
           maxRoundsToShow={effectiveMaxRoundsToShow}
           onMaxRoundsChange={setMaxRoundsToShow}
           totalVisibleRounds={totalVisibleRounds}
@@ -197,6 +252,16 @@ export function App() {
           yarnFiber={costConfig.yarnFiber}
           estimatedHeightCm={estimatedHeightCm}
           onSceneHeightChange={setSceneHeightUnits}
+          editAssemblyMode={editAssemblyMode}
+          onToggleEditAssembly={() => {
+            setEditAssemblyMode((prev) => {
+              if (prev) setEditingAssemblyPieceId(null);
+              return !prev;
+            });
+          }}
+          editingAssemblyPieceId={effectiveEditingAssemblyPieceId}
+          onSelectAssemblyPiece={setEditingAssemblyPieceId}
+          onUpdatePieceConnection={handleUpdatePieceConnection}
         />
 
         <CostEnginePanel

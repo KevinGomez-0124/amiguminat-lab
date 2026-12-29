@@ -1,6 +1,7 @@
 import type {
   AttachZone,
   CloseStyle,
+  HairStrandsSpec,
   JoinType,
   LineStatus,
   LoopMode,
@@ -474,23 +475,107 @@ function matchFoldCloseProse(line: string): boolean {
   );
 }
 
-function matchEyesDirective(line: string): [number, number] | null {
-  const norm = normalizeText(line);
-  // Explicit: "Ojos: 10v-11v", "Ojos: 12-13", "Ojos: 10"
-  const explicit = norm.match(/^ojos?\s*(?::\s*|\s+)(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(\d+)\s*v?)?$/);
-  if (explicit) {
-    const r1 = Number(explicit[1]);
-    const r2 = explicit[2] ? Number(explicit[2]) : r1;
-    if (r1 > 0 && r2 >= r1) return [r1, r2];
+function parseRowRangeToken(raw: string): [number, number] | null {
+  const pNorm = normalizeText(raw).trim();
+  const m = pNorm.match(
+    /^(?:entre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?|carr\.?)\s*|(?:en\s+(?:la\s+)?)?(?:vueltas?|rondas?|filas?|carr\.?)\s*[:=]?\s*|v)?(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(?:la\s+)?(?:vuelta|ronda|fila|carr\.?)?\s*(\d+)\s*v?)?$/
+  );
+  if (!m) return null;
+  const r1 = Number(m[1]);
+  const r2 = m[2] ? Number(m[2]) : r1;
+  if (r1 > 0 && r2 >= r1 && r2 <= 200) return [r1, r2];
+  return null;
+}
+
+function parseStitchWidthFromText(norm: string): number | null {
+  const patterns = [
+    /(?:cubriendo|sobre|abarca(?:ndo)?|ancho\s*(?:de)?|de)\s+(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)\b/,
+    /(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)\s+de\s+ancho\b/,
+    /^(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)$/,
+  ];
+  for (const re of patterns) {
+    const m = norm.match(re);
+    if (m) {
+      const val = Number(m[1]);
+      if (val > 0 && val <= 40) return val;
+    }
   }
-  // Natural prose: "Colocar ojos entre filas 10 y 11", "Poner los ojitos entre la ronda 12 y 13"
+  return null;
+}
+
+function matchEyesDirective(
+  line: string
+): { rowRange: [number, number]; separationStitches: number | null } | null {
+  const norm = normalizeText(line);
+  // Explicit: "Ojos: 10v-11v", "Ojos: 10v-11v, 6 pts", "Ojos: 10v, sep 6", "Ojos: 12-13"
+  const explicit = norm.match(/^ojos?\s*(?::\s*|\s+)(.+)$/);
+  if (explicit) {
+    const body = explicit[1].trim();
+    let rowRange: [number, number] | null = null;
+    let separationStitches: number | null = null;
+
+    const parts = body.split(/[,;|]/).map((s) => s.trim()).filter(Boolean);
+    for (const part of parts) {
+      const sepMatch = part.match(
+        /^(?:sep(?:aracion|arados?)?(?:\s+(?:por|de))?\s*[:=]?\s*)?(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)(?:\s+de\s+(?:separacion|distancia))?$/
+      );
+      const bareSepMatch = part.match(/^sep(?:aracion|arados?)?\s*[:=]?\s*(\d+(?:\.\d+)?)$/);
+      if (sepMatch) {
+        const val = Number(sepMatch[1]);
+        if (val > 0 && val <= 40) separationStitches = val;
+        continue;
+      }
+      if (bareSepMatch) {
+        const val = Number(bareSepMatch[1]);
+        if (val > 0 && val <= 40) separationStitches = val;
+        continue;
+      }
+      const range = parseRowRangeToken(part);
+      if (range && !rowRange) {
+        rowRange = range;
+      }
+    }
+
+    // Handle inline clause without comma: "Ojos: 10v-11v con 6 pts de separacion"
+    if (!rowRange) {
+      const inlineRange = body.match(
+        /^(?:entre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?)?\s*)?(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(?:la\s+)?(?:vuelta|ronda|fila)?\s*(\d+)\s*v?)?/
+      );
+      if (inlineRange) {
+        const r1 = Number(inlineRange[1]);
+        const r2 = inlineRange[2] ? Number(inlineRange[2]) : r1;
+        if (r1 > 0 && r2 >= r1 && r2 <= 200) rowRange = [r1, r2];
+      }
+    }
+    if (separationStitches === null) {
+      const inlineSep = body.match(
+        /(?:con|a|separad[oa]s?\s+(?:por|a)|sep(?:aracion)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)(?:\s+de\s+(?:separacion|distancia))?|(?:^|[\s,])(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)\s+de\s+(?:separacion|distancia)/
+      );
+      if (inlineSep) {
+        const val = Number(inlineSep[1] ?? inlineSep[2]);
+        if (val > 0 && val <= 40) separationStitches = val;
+      }
+    }
+    if (rowRange) {
+      return { rowRange, separationStitches };
+    }
+  }
+
+  // Natural prose: "Colocar ojos entre las vueltas 10 y 11 con 6 puntos de separación"
   const prose = norm.match(
     /(?:coloc(?:ar|a)|pon(?:er)?|ubicar|poner\s+los)\s+(?:los\s+)?oj(?:os|itos)\b.*?\bentre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?|carr\.?|carreiras?)?\s*(\d+)\s*(?:v)?\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila|carr\.?)?\s*(\d+)/
   );
   if (prose) {
     const r1 = Number(prose[1]);
     const r2 = Number(prose[2]);
-    if (r1 > 0 && r2 >= r1) return [r1, r2];
+    if (r1 > 0 && r2 >= r1) {
+      const sepMatch = norm.match(
+        /(?:con|a|separad[oa]s?\s+(?:por|a))\s+(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)(?:\s+de\s+(?:separacion|distancia))?|(\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)\s+de\s+(?:separacion|distancia)/
+      );
+      const sepVal = sepMatch ? Number(sepMatch[1] ?? sepMatch[2]) : null;
+      const separationStitches = sepVal !== null && sepVal > 0 && sepVal <= 40 ? sepVal : null;
+      return { rowRange: [r1, r2], separationStitches };
+    }
   }
   return null;
 }
@@ -509,24 +594,28 @@ function resolveFacialColor(raw: string, palette: YarnColor[]): string {
 function matchNoseDirective(
   line: string,
   palette: YarnColor[]
-): { rowRange: [number, number] | null; colorHex: string | null } | null {
+): { rowRange: [number, number] | null; colorHex: string | null; widthStitches: number | null } | null {
   const trimmed = line.trim();
   const norm = normalizeText(trimmed);
 
-  // Explicit: "Nariz: 3v-4v", "Nariz: negro, 3v-4v", "Nariz: bordada negro", "Nariz: seguridad"
+  // Explicit: "Nariz: 3v-4v", "Nariz: 8v-9v, 3 pts, negro", "Nariz: bordada negro", "Nariz: seguridad"
   const explicit = trimmed.match(/^nariz\s*(?::\s*|\s+)(.+)$/i);
   if (explicit) {
     const body = explicit[1].trim();
-    const parts = body.split(/[,|]/).map((s) => s.trim()).filter(Boolean);
+    const parts = body.split(/[,|;]/).map((s) => s.trim()).filter(Boolean);
     let rowRange: [number, number] | null = null;
     let colorHex: string | null = null;
+    let widthStitches: number | null = null;
     for (const part of parts) {
       const pNorm = normalizeText(part);
-      const rangeM = pNorm.match(/^(\d+)\s*v?(?:\s*(?:[-–—]|y|a|al)\s*(\d+)\s*v?)?$/);
-      if (rangeM) {
-        const r1 = Number(rangeM[1]);
-        const r2 = rangeM[2] ? Number(rangeM[2]) : r1;
-        if (r1 > 0 && r2 >= r1) rowRange = [r1, r2];
+      const widthVal = parseStitchWidthFromText(pNorm);
+      if (widthVal !== null) {
+        widthStitches = widthVal;
+        continue;
+      }
+      const rangeM = parseRowRangeToken(pNorm);
+      if (rangeM && !rowRange) {
+        rowRange = rangeM;
         continue;
       }
       if (/^(?:seguridad|plastico|negra|oval)$/.test(pNorm)) {
@@ -541,17 +630,24 @@ function matchNoseDirective(
         if (cleaned) colorHex = resolveFacialColor(cleaned, palette);
       }
     }
-    if (rowRange !== null || colorHex !== null) {
-      return { rowRange, colorHex };
+    if (widthStitches === null) {
+      widthStitches = parseStitchWidthFromText(norm);
+    }
+    if (rowRange !== null || colorHex !== null || widthStitches !== null) {
+      return { rowRange, colorHex, widthStitches };
     }
   }
 
-  // Natural prose: "• Bordar nariz negra", "Bordar nariz en negro", "Nariz bordada café"
+  // Natural prose: "• Bordar nariz negra", "Bordar nariz en negro cubriendo 3 puntos"
   const embroidered = norm.match(
     /(?:bordar|coser)?\s*(?:la\s+)?nariz(?:\s+(?:bordada|en|de\s+color))?\s+(negr[ao]|caf[eé]|marr[oó]n|ros[ao]d?[ao]?|roj[ao])/
   );
   if (embroidered) {
-    return { rowRange: null, colorHex: resolveFacialColor(embroidered[1], palette) };
+    return {
+      rowRange: null,
+      colorHex: resolveFacialColor(embroidered[1], palette),
+      widthStitches: parseStitchWidthFromText(norm),
+    };
   }
 
   // Natural prose: "Coloca el hocico entre filas 3 y 4", "Nariz de seguridad entre 3v-4v"
@@ -562,40 +658,142 @@ function matchNoseDirective(
     const r1 = Number(prose[1]);
     const r2 = Number(prose[2]);
     if (r1 > 0 && r2 >= r1) {
-      return { rowRange: [r1, r2], colorHex: '#1A1A1D' };
+      return {
+        rowRange: [r1, r2],
+        colorHex: '#1A1A1D',
+        widthStitches: parseStitchWidthFromText(norm),
+      };
     }
   }
   return null;
 }
 
-function matchEyebrowsDirective(line: string, palette: YarnColor[]): string | null {
-  const m = line.trim().match(/^cejas?\s*(?::\s*|\s+)(.+)$/i);
-  if (!m) return null;
-  const val = normalizeText(m[1]);
+function matchEyebrowsDirective(
+  line: string,
+  palette: YarnColor[]
+): { colorHex: string; rowRange: [number, number] | null; widthStitches: number | null } | null {
+  const trimmed = line.trim();
+  const norm = normalizeText(trimmed);
+  const explicit = trimmed.match(/^cejas?\s*(?::\s*|\s+)(.+)$/i);
+  let body: string | null = explicit ? explicit[1] : null;
+  if (!body) {
+    const prose = norm.match(/(?:bordar|hacer|coser|colocar)\s+(?:las?\s+)?cejas?\b(.*)$/);
+    if (prose) body = prose[1].trim() || 'si';
+  }
+  if (!body) return null;
+
+  const val = normalizeText(body);
   if (/^(?:no|ninguna|ningunas|sin)$/.test(val)) return null;
-  const colorMatch = val.match(/(#[0-9a-f]{6}|negr[ao]|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|gris|blanco|azul|rojo|rosa)/i);
-  if (colorMatch) {
-    return resolveFacialColor(colorMatch[1], palette);
+
+  let rowRange: [number, number] | null = null;
+  let widthStitches: number | null = null;
+  let colorHex = '#1F1F22';
+
+  const parts = body.split(/[,|;]/).map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) {
+    const pNorm = normalizeText(part);
+    const w = parseStitchWidthFromText(pNorm);
+    if (w !== null) {
+      widthStitches = w;
+      continue;
+    }
+    const r = parseRowRangeToken(pNorm);
+    if (r && !rowRange) {
+      rowRange = r;
+      continue;
+    }
+    const colorMatch = pNorm.match(
+      /(#[0-9a-f]{6}|negr[ao]|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|gris|blanco|azul|rojo|rosa)/i
+    );
+    if (colorMatch) {
+      colorHex = resolveFacialColor(colorMatch[1], palette);
+    }
   }
-  if (/^(?:si|bordadas?|curvas?|suaves?|lineas?\s+curvas?(?:\s+suaves?)?)$/.test(val) || /curv|suav|bordad/.test(val)) {
-    return '#1F1F22';
+
+  if (!rowRange) {
+    const proseRange = val.match(
+      /(?:entre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?)?\s*|en\s+(?:la\s+)?(?:vuelta|ronda|fila)\s*)(\d+)\s*v?(?:\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila)?\s*(\d+)\s*v?)?/
+    );
+    if (proseRange) {
+      const r1 = Number(proseRange[1]);
+      const r2 = proseRange[2] ? Number(proseRange[2]) : r1;
+      if (r1 > 0 && r2 >= r1 && r2 <= 200) rowRange = [r1, r2];
+    }
   }
-  return '#1F1F22';
+  if (widthStitches === null) {
+    widthStitches = parseStitchWidthFromText(val);
+  }
+  if (colorHex === '#1F1F22') {
+    const fallbackColor = val.match(
+      /(#[0-9a-f]{6}|negr[ao]|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|gris|blanco|azul|rojo|rosa)/i
+    );
+    if (fallbackColor) colorHex = resolveFacialColor(fallbackColor[1], palette);
+  }
+  return { colorHex, rowRange, widthStitches };
 }
 
-function matchMouthDirective(line: string, palette: YarnColor[]): string | null {
-  const m = line.trim().match(/^(?:boca|sonrisa)\s*(?::\s*|\s+)(.+)$/i);
-  if (!m) return null;
-  const val = normalizeText(m[1]);
+function matchMouthDirective(
+  line: string,
+  palette: YarnColor[]
+): { colorHex: string; rowRange: [number, number] | null; widthStitches: number | null } | null {
+  const trimmed = line.trim();
+  const norm = normalizeText(trimmed);
+  const explicit = trimmed.match(/^(?:boca|sonrisa)\s*(?::\s*|\s+)(.+)$/i);
+  let body: string | null = explicit ? explicit[1] : null;
+  if (!body) {
+    const prose = norm.match(/(?:bordar|hacer|coser|colocar)\s+(?:la\s+)?(?:boca|sonrisa)\b(.*)$/);
+    if (prose) body = prose[1].trim() || 'si';
+  }
+  if (!body) return null;
+
+  const val = normalizeText(body);
   if (/^(?:no|ninguna|sin)$/.test(val)) return null;
-  const colorMatch = val.match(/(#[0-9a-f]{6}|roj[ao](?:\s+vivo)?|negr[ao]|ros[ao]d?[ao]?|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|coral|fucsia|vinotinto)/i);
-  if (colorMatch) {
-    return resolveFacialColor(colorMatch[1], palette);
+
+  let rowRange: [number, number] | null = null;
+  let widthStitches: number | null = null;
+  let colorHex = '#C41E24';
+
+  const parts = body.split(/[,|;]/).map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) {
+    const pNorm = normalizeText(part);
+    const w = parseStitchWidthFromText(pNorm);
+    if (w !== null) {
+      widthStitches = w;
+      continue;
+    }
+    const r = parseRowRangeToken(pNorm);
+    if (r && !rowRange) {
+      rowRange = r;
+      continue;
+    }
+    const colorMatch = pNorm.match(
+      /(#[0-9a-f]{6}|roj[ao](?:\s+vivo)?|negr[ao]|ros[ao]d?[ao]?|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|coral|fucsia|vinotinto)/i
+    );
+    if (colorMatch) {
+      colorHex = resolveFacialColor(colorMatch[1], palette);
+    }
   }
-  if (/^(?:si|bordada|sonrisa)$/.test(val) || /linea|sonrisa|bordad|pequena/.test(val)) {
-    return '#C41E24';
+
+  if (!rowRange) {
+    const proseRange = val.match(
+      /(?:entre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?)?\s*|en\s+(?:la\s+)?(?:vuelta|ronda|fila)\s*)(\d+)\s*v?(?:\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila)?\s*(\d+)\s*v?)?/
+    );
+    if (proseRange) {
+      const r1 = Number(proseRange[1]);
+      const r2 = proseRange[2] ? Number(proseRange[2]) : r1;
+      if (r1 > 0 && r2 >= r1 && r2 <= 200) rowRange = [r1, r2];
+    }
   }
-  return '#C41E24';
+  if (widthStitches === null) {
+    widthStitches = parseStitchWidthFromText(val);
+  }
+  if (colorHex === '#C41E24') {
+    const fallbackColor = val.match(
+      /(#[0-9a-f]{6}|roj[ao](?:\s+vivo)?|negr[ao]|ros[ao]d?[ao]?|caf[eé](?:\s+oscuro|\s+claro)?|marr[oó]n|coral|fucsia|vinotinto)/i
+    );
+    if (fallbackColor) colorHex = resolveFacialColor(fallbackColor[1], palette);
+  }
+  return { colorHex, rowRange, widthStitches };
 }
 
 function matchConnectDirective(line: string): PieceConnection | null {
@@ -619,6 +817,8 @@ function matchConnectDirective(line: string): PieceConnection | null {
   let heightRatio: number | undefined;
   let insertDepth: number | undefined;
   let angleDeg: number | undefined;
+  let attachRowRange: [number, number] | null = null;
+  let azimuthOffsetStitches: number | undefined;
 
   for (let i = 1; i < parts.length; i += 1) {
     const rawToken = normalizeText(parts[i]);
@@ -644,6 +844,28 @@ function matchConnectDirective(line: string): PieceConnection | null {
     if (angleMatch) {
       angleDeg = Math.max(-180, Math.min(180, Number(angleMatch[1])));
       continue;
+    }
+
+    // Azimuth stitch offset: "desp 3 pts", "pos -2 pts", "+3 pts", "-2 pb"
+    const despMatch = rawToken.match(
+      /^(?:desp(?:lazamiento)?|offset|pos(?:icion)?|giro)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)?$/
+    );
+    const signedPtsMatch = rawToken.match(/^([+-]\d+(?:\.\d+)?)\s*(?:pts?|puntos?|pb)$/);
+    if (despMatch || signedPtsMatch) {
+      const val = Number((despMatch ?? signedPtsMatch)![1]);
+      if (Number.isFinite(val)) {
+        azimuthOffsetStitches = Math.max(-40, Math.min(40, val));
+      }
+      continue;
+    }
+
+    // Explicit round attachment range: "vuelta 12v", "vuelta 12v-15v", "entre 12v y 15v", "12v-15v", "v12-15"
+    if (/^(?:entre|vueltas?|rondas?|filas?|v\d|\d+v)/.test(rawToken)) {
+      const rRange = parseRowRangeToken(rawToken);
+      if (rRange) {
+        attachRowRange = rRange;
+        continue;
+      }
     }
 
     // Strip optional "zona:" / "en:" / "tipo:" / "union:" prefixes
@@ -699,8 +921,90 @@ function matchConnectDirective(line: string): PieceConnection | null {
     heightRatio,
     insertDepth,
     angleDeg,
+    ...(attachRowRange ? { attachRowRange } : {}),
+    ...(azimuthOffsetStitches !== undefined ? { azimuthOffsetStitches } : {}),
     explicit: true,
   };
+}
+
+function matchProseAttachRowHint(
+  line: string
+): { rowRange: [number, number]; parentHint: string | null } | null {
+  const norm = normalizeText(line);
+  if (!norm) return null;
+  if (!/(?:coser|unir|pegar|fijar|colocar|ubicar)\b/.test(norm)) return null;
+  const m = norm.match(
+    /\b(?:entre\s+(?:las?\s+)?(?:vueltas?|rondas?|filas?|carr\.?)\s*(\d+)\s*v?\s*(?:y|[-–—]|a)\s*(?:la\s+)?(?:vuelta|ronda|fila|carr\.?)?\s*(\d+)\s*v?|(?:en\s+(?:la\s+)?|a\s+la\s+altura\s+de\s+la\s+)(?:vuelta|ronda|fila|carr\.?)\s*(\d+)\s*v?(?:\s*(?:[-–—]|a|al)\s*(\d+)\s*v?)?)/
+  );
+  if (!m) return null;
+  const r1 = Number(m[1] ?? m[3]);
+  const r2 = Number(m[2] ?? m[4] ?? r1);
+  if (!(r1 > 0 && r2 >= r1 && r2 <= 200)) return null;
+  let parentHint: string | null = null;
+  if (/\b(?:a\s+la|en\s+la)\s+cabeza\b/.test(norm)) parentHint = 'CABEZA';
+  else if (/\b(?:al|en\s+el)\s+cuerpo\b/.test(norm)) parentHint = 'CUERPO';
+  return { rowRange: [r1, r2], parentHint };
+}
+
+function matchLegJoinDirective(line: string): number | null {
+  const norm = normalizeText(line);
+  if (!norm) return null;
+  const explicit = norm.match(
+    /^(?:unir\s+piernas?|puente(?:\s+piernas?)?)\s*(?::\s*|\s+)(\d+)\s*(?:cad(?:enetas?)?|ch)?$/
+  );
+  if (explicit) {
+    return Math.max(1, Math.min(12, Number(explicit[1])));
+  }
+  const prose = norm.match(
+    /(?:unir|juntar)\s+(?:ambas|las|las\s+2|las\s+dos)\s+(?:piernas?|patas?)\s+(?:con|mediante)\s+(\d+)\s*(?:cad(?:enetas?)?|ch)\b/
+  );
+  if (prose) {
+    return Math.max(1, Math.min(12, Number(prose[1])));
+  }
+  const proseAlt = norm.match(
+    /(\d+)\s*(?:cad(?:enetas?)?|ch)\s+para\s+unir\s+(?:ambas|las)\s+(?:piernas?|patas?)/
+  );
+  if (proseAlt) {
+    return Math.max(1, Math.min(12, Number(proseAlt[1])));
+  }
+  return null;
+}
+
+function matchHairStrandsDirective(line: string): HairStrandsSpec | null {
+  const norm = normalizeText(line);
+  if (!norm) return null;
+  const explicit = norm.match(/^mechones?\s*(?::\s*|\s+)(.+)$/);
+  if (explicit) {
+    const body = explicit[1].trim();
+    const pairMatch = body.match(/(\d+)\s*(?:de|,|x|×)\s*(\d+)\s*(?:cad(?:enetas?)?|ch)?/);
+    const singleChain = body.match(/(\d+)\s*(?:cad(?:enetas?)?|ch)\b/);
+    let count = 16;
+    let chainLength = 0;
+    if (pairMatch) {
+      count = Math.max(4, Math.min(48, Number(pairMatch[1])));
+      chainLength = Math.max(3, Math.min(40, Number(pairMatch[2])));
+    } else if (singleChain) {
+      chainLength = Math.max(3, Math.min(40, Number(singleChain[1])));
+    }
+    if (chainLength >= 3) {
+      const curlMatch = body.match(/rizo\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/);
+      let curl: number | undefined;
+      if (curlMatch) {
+        const raw = Number(curlMatch[1]);
+        curl = Math.max(0, Math.min(1, raw > 1 ? raw / 100 : raw));
+      }
+      return curl !== undefined ? { count, chainLength, curl } : { count, chainLength };
+    }
+  }
+  const prose = norm.match(
+    /(?:tejer|hacer|formar|con)\s+(\d+)\s+mechones?\s+(?:de\s+)?(\d+)\s*(?:cad(?:enetas?)?|ch)\b/
+  );
+  if (prose) {
+    const count = Math.max(4, Math.min(48, Number(prose[1])));
+    const chainLength = Math.max(3, Math.min(40, Number(prose[2])));
+    return { count, chainLength };
+  }
+  return null;
 }
 
 function matchProseRibsHint(line: string): number | null {
@@ -1737,10 +2041,18 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     startStyle: StartStyle;
     sculptingTies: SculptingTie[];
     eyeRowRange: [number, number] | null;
+    eyeStitchSeparation: number | null;
     noseRowRange: [number, number] | null;
     noseColorHex: string | null;
+    noseWidthStitches: number | null;
     eyebrowColorHex: string | null;
+    eyebrowRowRange: [number, number] | null;
+    eyebrowWidthStitches: number | null;
     mouthColorHex: string | null;
+    mouthRowRange: [number, number] | null;
+    mouthWidthStitches: number | null;
+    legJoinBridgeChains: number;
+    hairStrands: HairStrandsSpec | null;
     connection: PieceConnection | null;
     hasExplicitDirective: boolean;
   }
@@ -1765,7 +2077,15 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     stuffingLevel: StuffingLevel = 'auto',
     closeStyle: CloseStyle = 'auto',
     startStyle: StartStyle = 'auto',
-    sculptingTies: SculptingTie[] = []
+    sculptingTies: SculptingTie[] = [],
+    eyeStitchSeparation: number | null = null,
+    noseWidthStitches: number | null = null,
+    eyebrowRowRange: [number, number] | null = null,
+    eyebrowWidthStitches: number | null = null,
+    mouthRowRange: [number, number] | null = null,
+    mouthWidthStitches: number | null = null,
+    legJoinBridgeChains = 0,
+    hairStrands: HairStrandsSpec | null = null
   ) => {
     const baseId = slugifyId(name, pieces.length + 1);
     const seen = pieceIdCounts.get(baseId) ?? 0;
@@ -1784,10 +2104,18 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       startStyle,
       sculptingTies: sculptingTies.map((t) => ({ ...t })),
       eyeRowRange,
+      eyeStitchSeparation,
       noseRowRange,
       noseColorHex,
+      noseWidthStitches,
       eyebrowColorHex,
+      eyebrowRowRange,
+      eyebrowWidthStitches,
       mouthColorHex,
+      mouthRowRange,
+      mouthWidthStitches,
+      legJoinBridgeChains,
+      hairStrands: hairStrands ? { ...hairStrands } : null,
       connection,
       headerLine: lineNumber,
       rounds: [],
@@ -1833,7 +2161,15 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         p.stuffingLevel,
         p.closeStyle,
         p.startStyle,
-        p.sculptingTies
+        p.sculptingTies,
+        p.eyeStitchSeparation,
+        p.noseWidthStitches,
+        p.eyebrowRowRange,
+        p.eyebrowWidthStitches,
+        p.mouthRowRange,
+        p.mouthWidthStitches,
+        p.legJoinBridgeChains,
+        p.hairStrands
       );
     } else if (lineStatuses[p.lineStatusIndex]) {
       lineStatuses[p.lineStatusIndex].kind = 'comment';
@@ -1899,7 +2235,16 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
 
     parseExpression(exprBody, state, palette, 0, { prevProduced, declaredCount });
 
-    if (state.sawTurnInstruction && targetPiece.shapeMode === 'normal') {
+    const startsInMagicRing =
+      targetPiece.rounds.length >= 1 && targetPiece.rounds[0].isMagicRing;
+    const isShortRowInRound =
+      state.sawTurnInstruction &&
+      startsInMagicRing &&
+      prevProduced !== null &&
+      state.consumedCount > 0 &&
+      state.consumedCount < prevProduced;
+
+    if (state.sawTurnInstruction && targetPiece.shapeMode === 'normal' && !isShortRowInRound) {
       targetPiece.shapeMode = 'filas';
     }
 
@@ -1974,6 +2319,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         expectedBase !== null &&
         !state.isMagicRing &&
         !startsOnlyWithChain &&
+        !isShortRowInRound &&
         state.consumedCount !== expectedBase
       ) {
         messages.push(
@@ -2000,6 +2346,7 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         sourceLine: lineNumber,
         rawText: rawDisplay,
         isMagicRing: state.isMagicRing,
+        ...(isShortRowInRound ? { isShortRow: true } : {}),
         loopMode: state.loopMode,
         expectedBase,
         consumedCount: state.consumedCount,
@@ -2019,7 +2366,8 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       lineRoundIds.push(roundId);
       lastRoundNumber = Math.max(lastRoundNumber, rNum);
 
-      if (state.producedCount > 0) {
+      // Keep prevProduced intact across short rows so the next full round validates cleanly
+      if (state.producedCount > 0 && !isShortRowInRound) {
         prevProduced = state.producedCount;
       }
     }
@@ -2247,16 +2595,28 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     if (eyesVal !== null) {
       const activePiece = getCurrentPiece();
       if (pendingPieceHeader) {
-        pendingPieceHeader.eyeRowRange = eyesVal;
+        pendingPieceHeader.eyeRowRange = eyesVal.rowRange;
+        if (eyesVal.separationStitches !== null) {
+          pendingPieceHeader.eyeStitchSeparation = eyesVal.separationStitches;
+        }
         pendingPieceHeader.hasExplicitDirective = true;
       } else if (activePiece) {
-        activePiece.eyeRowRange = eyesVal;
+        activePiece.eyeRowRange = eyesVal.rowRange;
+        if (eyesVal.separationStitches !== null) {
+          activePiece.eyeStitchSeparation = eyesVal.separationStitches;
+        }
       }
+      const rangeStr =
+        eyesVal.rowRange[0] === eyesVal.rowRange[1]
+          ? `${eyesVal.rowRange[0]}v`
+          : `${eyesVal.rowRange[0]}v-${eyesVal.rowRange[1]}v`;
+      const sepStr =
+        eyesVal.separationStitches !== null ? `, ${eyesVal.separationStitches} pts` : '';
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
         status: 'neutral',
-        summary: eyesVal[0] === eyesVal[1] ? `Ojos: ${eyesVal[0]}v` : `Ojos: ${eyesVal[0]}v-${eyesVal[1]}v`,
+        summary: `Ojos: ${rangeStr}${sepStr}`,
         messages: [],
         roundIds: [],
       });
@@ -2267,18 +2627,31 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
     if (noseVal !== null) {
       const activePiece = getCurrentPiece();
       if (pendingPieceHeader) {
-        pendingPieceHeader.noseRowRange = noseVal.rowRange;
+        if (noseVal.rowRange) pendingPieceHeader.noseRowRange = noseVal.rowRange;
         if (noseVal.colorHex) pendingPieceHeader.noseColorHex = noseVal.colorHex;
+        if (noseVal.widthStitches !== null) {
+          pendingPieceHeader.noseWidthStitches = noseVal.widthStitches;
+        }
         pendingPieceHeader.hasExplicitDirective = true;
       } else if (activePiece) {
-        activePiece.noseRowRange = noseVal.rowRange;
+        if (noseVal.rowRange) activePiece.noseRowRange = noseVal.rowRange;
         if (noseVal.colorHex) activePiece.noseColorHex = noseVal.colorHex;
+        if (noseVal.widthStitches !== null) {
+          activePiece.noseWidthStitches = noseVal.widthStitches;
+        }
       }
-      const nSummary = noseVal.rowRange
-        ? noseVal.rowRange[0] === noseVal.rowRange[1]
-          ? `Nariz: ${noseVal.rowRange[0]}v`
-          : `Nariz: ${noseVal.rowRange[0]}v-${noseVal.rowRange[1]}v`
-        : 'Nariz de seguridad';
+      const parts: string[] = [];
+      if (noseVal.rowRange) {
+        parts.push(
+          noseVal.rowRange[0] === noseVal.rowRange[1]
+            ? `${noseVal.rowRange[0]}v`
+            : `${noseVal.rowRange[0]}v-${noseVal.rowRange[1]}v`
+        );
+      }
+      if (noseVal.widthStitches !== null) {
+        parts.push(`${noseVal.widthStitches} pts`);
+      }
+      const nSummary = parts.length > 0 ? `Nariz: ${parts.join(', ')}` : 'Nariz de seguridad';
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
@@ -2290,40 +2663,74 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
-    const eyebrowsHex = matchEyebrowsDirective(trimmed, palette);
-    if (eyebrowsHex !== null) {
+    const eyebrowsVal = matchEyebrowsDirective(trimmed, palette);
+    if (eyebrowsVal !== null) {
       const activePiece = getCurrentPiece();
       if (pendingPieceHeader) {
-        pendingPieceHeader.eyebrowColorHex = eyebrowsHex;
+        pendingPieceHeader.eyebrowColorHex = eyebrowsVal.colorHex;
+        if (eyebrowsVal.rowRange) pendingPieceHeader.eyebrowRowRange = eyebrowsVal.rowRange;
+        if (eyebrowsVal.widthStitches !== null) {
+          pendingPieceHeader.eyebrowWidthStitches = eyebrowsVal.widthStitches;
+        }
         pendingPieceHeader.hasExplicitDirective = true;
       } else if (activePiece) {
-        activePiece.eyebrowColorHex = eyebrowsHex;
+        activePiece.eyebrowColorHex = eyebrowsVal.colorHex;
+        if (eyebrowsVal.rowRange) activePiece.eyebrowRowRange = eyebrowsVal.rowRange;
+        if (eyebrowsVal.widthStitches !== null) {
+          activePiece.eyebrowWidthStitches = eyebrowsVal.widthStitches;
+        }
       }
+      const bParts: string[] = [];
+      if (eyebrowsVal.rowRange) {
+        bParts.push(
+          eyebrowsVal.rowRange[0] === eyebrowsVal.rowRange[1]
+            ? `${eyebrowsVal.rowRange[0]}v`
+            : `${eyebrowsVal.rowRange[0]}v-${eyebrowsVal.rowRange[1]}v`
+        );
+      }
+      if (eyebrowsVal.widthStitches !== null) bParts.push(`${eyebrowsVal.widthStitches} pts`);
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
         status: 'neutral',
-        summary: 'Cejas bordadas',
+        summary: bParts.length > 0 ? `Cejas: ${bParts.join(', ')}` : 'Cejas bordadas',
         messages: [],
         roundIds: [],
       });
       continue;
     }
 
-    const mouthHex = matchMouthDirective(trimmed, palette);
-    if (mouthHex !== null) {
+    const mouthVal = matchMouthDirective(trimmed, palette);
+    if (mouthVal !== null) {
       const activePiece = getCurrentPiece();
       if (pendingPieceHeader) {
-        pendingPieceHeader.mouthColorHex = mouthHex;
+        pendingPieceHeader.mouthColorHex = mouthVal.colorHex;
+        if (mouthVal.rowRange) pendingPieceHeader.mouthRowRange = mouthVal.rowRange;
+        if (mouthVal.widthStitches !== null) {
+          pendingPieceHeader.mouthWidthStitches = mouthVal.widthStitches;
+        }
         pendingPieceHeader.hasExplicitDirective = true;
       } else if (activePiece) {
-        activePiece.mouthColorHex = mouthHex;
+        activePiece.mouthColorHex = mouthVal.colorHex;
+        if (mouthVal.rowRange) activePiece.mouthRowRange = mouthVal.rowRange;
+        if (mouthVal.widthStitches !== null) {
+          activePiece.mouthWidthStitches = mouthVal.widthStitches;
+        }
       }
+      const mParts: string[] = [];
+      if (mouthVal.rowRange) {
+        mParts.push(
+          mouthVal.rowRange[0] === mouthVal.rowRange[1]
+            ? `${mouthVal.rowRange[0]}v`
+            : `${mouthVal.rowRange[0]}v-${mouthVal.rowRange[1]}v`
+        );
+      }
+      if (mouthVal.widthStitches !== null) mParts.push(`${mouthVal.widthStitches} pts`);
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
         status: 'neutral',
-        summary: 'Boca bordada',
+        summary: mParts.length > 0 ? `Boca: ${mParts.join(', ')}` : 'Boca bordada',
         messages: [],
         roundIds: [],
       });
@@ -2341,13 +2748,70 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         }
         currentPiece!.connection = connVal;
       }
+      const extraConn: string[] = [connVal.joinType];
+      if (connVal.attachRowRange) {
+        extraConn.push(
+          connVal.attachRowRange[0] === connVal.attachRowRange[1]
+            ? `${connVal.attachRowRange[0]}v`
+            : `${connVal.attachRowRange[0]}v-${connVal.attachRowRange[1]}v`
+        );
+      }
+      if (connVal.azimuthOffsetStitches) {
+        extraConn.push(`desp ${connVal.azimuthOffsetStitches} pts`);
+      }
       lineStatuses.push({
         lineNumber,
         kind: 'comment',
         status: 'neutral',
         summary: connVal.parentName
-          ? `Conectar → ${connVal.parentName} (${connVal.joinType})`
+          ? `Conectar → ${connVal.parentName} (${extraConn.join(', ')})`
           : 'Pieza raíz',
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const legJoinVal = matchLegJoinDirective(trimmed);
+    if (legJoinVal !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.legJoinBridgeChains = legJoinVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.legJoinBridgeChains = legJoinVal;
+      } else {
+        ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        getCurrentPiece()!.legJoinBridgeChains = legJoinVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Unir piernas: ${legJoinVal}cad`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
+    const hairStrandsVal = matchHairStrandsDirective(trimmed);
+    if (hairStrandsVal !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.hairStrands = hairStrandsVal;
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.hairStrands = hairStrandsVal;
+      } else {
+        ensurePiece('PIEZA 1', 'PIEZA 1', 1, lineNumber);
+        getCurrentPiece()!.hairStrands = hairStrandsVal;
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary: `Mechones: ${hairStrandsVal.count} de ${hairStrandsVal.chainLength}cad`,
         messages: [],
         roundIds: [],
       });
@@ -2492,6 +2956,46 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
       continue;
     }
 
+    // Auto-detect exact round attachment hints in prose (e.g. "Coser entre las vueltas 12 y 15")
+    const proseAttach = matchProseAttachRowHint(trimmed);
+    if (proseAttach !== null) {
+      const activePiece = getCurrentPiece();
+      if (pendingPieceHeader) {
+        pendingPieceHeader.connection = pendingPieceHeader.connection
+          ? { ...pendingPieceHeader.connection, attachRowRange: proseAttach.rowRange }
+          : {
+              parentName: proseAttach.parentHint,
+              zone: 'lados',
+              joinType: 'cosido',
+              attachRowRange: proseAttach.rowRange,
+              explicit: false,
+            };
+        pendingPieceHeader.hasExplicitDirective = true;
+      } else if (activePiece) {
+        activePiece.connection = activePiece.connection
+          ? { ...activePiece.connection, attachRowRange: proseAttach.rowRange }
+          : {
+              parentName: proseAttach.parentHint,
+              zone: 'lados',
+              joinType: 'cosido',
+              attachRowRange: proseAttach.rowRange,
+              explicit: false,
+            };
+      }
+      lineStatuses.push({
+        lineNumber,
+        kind: 'comment',
+        status: 'neutral',
+        summary:
+          proseAttach.rowRange[0] === proseAttach.rowRange[1]
+            ? `Coser en ${proseAttach.rowRange[0]}v`
+            : `Coser en ${proseAttach.rowRange[0]}v-${proseAttach.rowRange[1]}v`,
+        messages: [],
+        roundIds: [],
+      });
+      continue;
+    }
+
     // Instructive craft notes and blog prose paragraphs are neutral comments
     if (matchInstructiveNote(trimmed)) {
       lineStatuses.push({
@@ -2523,10 +3027,18 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
         startStyle: 'auto',
         sculptingTies: [],
         eyeRowRange: null,
+        eyeStitchSeparation: null,
         noseRowRange: null,
         noseColorHex: null,
+        noseWidthStitches: null,
         eyebrowColorHex: null,
+        eyebrowRowRange: null,
+        eyebrowWidthStitches: null,
         mouthColorHex: null,
+        mouthRowRange: null,
+        mouthWidthStitches: null,
+        legJoinBridgeChains: 0,
+        hairStrands: null,
         connection: null,
         hasExplicitDirective: false,
       };
@@ -2564,6 +3076,33 @@ export function parseCrochetPattern(input: string, palette: YarnColor[]): Parsed
   let errorRoundsCount = 0;
 
   for (const piece of pieces) {
+    // Auto-detect chained hair strands on hair/wig pieces when not explicitly declared
+    if (
+      !piece.hairStrands &&
+      (piece.shapeMode === 'peluca' || /cabello|peluca|pelo|hair|wig/.test(normalizeText(piece.name)))
+    ) {
+      const chainRuns: number[] = [];
+      for (const round of piece.rounds) {
+        let run = 0;
+        for (const st of round.stitches) {
+          if (st.type === 'cad') {
+            run += 1;
+          } else {
+            if (run >= 5) chainRuns.push(run);
+            run = 0;
+          }
+        }
+        if (run >= 5) chainRuns.push(run);
+      }
+      if (chainRuns.length >= 2) {
+        const avgLen = chainRuns.reduce((a, b) => a + b, 0) / chainRuns.length;
+        piece.hairStrands = {
+          count: Math.max(6, Math.min(36, chainRuns.length)),
+          chainLength: Math.max(5, Math.min(36, Math.round(avgLen))),
+        };
+      }
+    }
+
     piece.totalStitchesAllUnits = piece.totalStitchesPerUnit * piece.quantity;
     totalRoundsUnique += piece.rounds.length;
     totalStitches += piece.totalStitchesAllUnits;

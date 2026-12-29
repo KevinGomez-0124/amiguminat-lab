@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Eye, EyeOff, Grid2X2, Pause, Play, RotateCcw } from 'lucide-react';
+import { Box, Eye, EyeOff, Grid2X2, Move, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type {
+  AttachZone,
   EyeStyle,
   HookPresetId,
   ParsedPattern,
+  PieceConnection,
   RenderMode,
   StitchStyle,
   YarnFiberId,
 } from '../types/amigurumi';
+import { ATTACH_ZONE_LABELS, resolveAssemblyGraph } from '../engine/assemblyGraph';
 import { YARN_FIBERS } from '../engine/costEngine';
-import { CrochetScene3D } from '../viewer/CrochetScene3D';
+import { CrochetScene3D, type AssemblyDragUpdate } from '../viewer/CrochetScene3D';
 
 interface Viewer3DPanelProps {
   pattern: ParsedPattern;
@@ -30,6 +33,11 @@ interface Viewer3DPanelProps {
   yarnFiber: YarnFiberId;
   estimatedHeightCm: number;
   onSceneHeightChange: (units: number) => void;
+  editAssemblyMode: boolean;
+  onToggleEditAssembly: () => void;
+  editingAssemblyPieceId: string | null;
+  onSelectAssemblyPiece: (pieceId: string | null) => void;
+  onUpdatePieceConnection: (pieceId: string, patch: Partial<PieceConnection>) => void;
 }
 
 export function Viewer3DPanel({
@@ -51,10 +59,19 @@ export function Viewer3DPanel({
   yarnFiber,
   estimatedHeightCm,
   onSceneHeightChange,
+  editAssemblyMode,
+  onToggleEditAssembly,
+  editingAssemblyPieceId,
+  onSelectAssemblyPiece,
+  onUpdatePieceConnection,
 }: Viewer3DPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CrochetScene3D | null>(null);
   const lastReportedHeightRef = useRef<number>(0);
+  const selectAssemblyRef = useRef(onSelectAssemblyPiece);
+  const updateConnRef = useRef(onUpdatePieceConnection);
+  selectAssemblyRef.current = onSelectAssemblyPiece;
+  updateConnRef.current = onUpdatePieceConnection;
   const [webglError, setWebglError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -122,6 +139,25 @@ export function Viewer3DPanel({
     onSceneHeightChange,
   ]);
 
+  // Keep raycast/drag assembly edit configuration synced with latest callbacks
+  useEffect(() => {
+    sceneRef.current?.setAssemblyEditConfig(
+      editAssemblyMode && selectedPieceId === 'all',
+      editingAssemblyPieceId,
+      {
+        onSelectPiece: (id) => selectAssemblyRef.current(id),
+        onDragAttach: (upd: AssemblyDragUpdate) => {
+          updateConnRef.current(upd.pieceId, {
+            parentName: upd.parentName,
+            zone: upd.zone,
+            heightRatio: upd.heightRatio,
+            attachRowRange: upd.attachRowRange,
+          });
+        },
+      }
+    );
+  }, [editAssemblyMode, selectedPieceId, editingAssemblyPieceId, pattern]);
+
   // Playback timer to watch the amigurumi grow round by round
   useEffect(() => {
     if (!isPlaying) return;
@@ -167,6 +203,17 @@ export function Viewer3DPanel({
     return { label: lastLabel, stitchesShown };
   }, [pattern, selectedPieceId, maxRoundsToShow]);
 
+  const editingMeta = useMemo(() => {
+    if (!editAssemblyMode || selectedPieceId !== 'all' || !editingAssemblyPieceId) return null;
+    const graph = resolveAssemblyGraph(pattern);
+    const node = graph.byId.get(editingAssemblyPieceId);
+    const piece = pattern.pieces.find((p) => p.id === editingAssemblyPieceId);
+    if (!node || !piece || !node.parentId) return null;
+    const parentPiece = pattern.pieces.find((p) => p.id === node.parentId);
+    if (!parentPiece) return null;
+    return { node, piece, parentPiece };
+  }, [editAssemblyMode, selectedPieceId, editingAssemblyPieceId, pattern]);
+
   const progressPct =
     totalVisibleRounds > 1
       ? Math.min(100, Math.max(0, ((maxRoundsToShow - 1) / (totalVisibleRounds - 1)) * 100))
@@ -181,7 +228,7 @@ export function Viewer3DPanel({
       <div
         ref={containerRef}
         id="viewer-canvas-container"
-        className="h-full min-h-[460px] w-full flex-1 cursor-grab active:cursor-grabbing lg:min-h-0"
+        className="h-full min-h-[460px] w-full flex-1 select-none cursor-grab active:cursor-grabbing lg:min-h-0"
       />
 
       {webglError && (
@@ -222,6 +269,23 @@ export function Viewer3DPanel({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
+            {selectedPieceId === 'all' && pattern.pieces.length > 1 && (
+              <button
+                id="toggle-edit-assembly"
+                type="button"
+                onClick={onToggleEditAssembly}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-sm backdrop-blur-sm transition ${
+                  editAssemblyMode
+                    ? 'border-coral bg-coral text-white'
+                    : 'border-pastel bg-cream/92 text-charcoal/80 hover:border-coral hover:bg-pastel-soft'
+                }`}
+                title="Haz clic en una pieza 3D y arrástrala sobre su padre para ajustar dónde se cose"
+              >
+                <Move className="h-3.5 w-3.5" />
+                <span>Ajustar piezas</span>
+              </button>
+            )}
+
             <button
               id="toggle-eyes"
               type="button"
@@ -373,6 +437,16 @@ export function Viewer3DPanel({
             </button>
           </div>
         </div>
+
+        {/* Helper pill when interactive assembly editing is active */}
+        {editAssemblyMode && selectedPieceId === 'all' && (
+          <div
+            id="assembly-edit-hint"
+            className="self-center rounded-full border border-coral/60 bg-cream/95 px-3 py-1 text-[11px] font-bold text-charcoal shadow-sm backdrop-blur-sm"
+          >
+            Haz clic en una pieza y arrástrala sobre su padre
+          </div>
+        )}
       </div>
 
       {/* Fiber & estimated height badge in fabric mode */}
@@ -416,10 +490,155 @@ export function Viewer3DPanel({
         </div>
       )}
 
+      {/* Compact floating HUD for exact round / zone / depth / angle adjustments */}
+      {editingMeta && (
+        <div
+          id="assembly-edit-hud"
+          className="pointer-events-auto absolute right-3 bottom-[106px] z-10 w-[238px] rounded-2xl border border-coral/60 bg-cream/95 p-3 shadow-lg backdrop-blur-sm"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1">
+            <div className="min-w-0">
+              <div className="truncate font-display text-xs font-bold text-charcoal">
+                {editingMeta.piece.name} → {editingMeta.parentPiece.name}
+              </div>
+              <div className="text-[10px] font-bold text-coral-dark">
+                {editingMeta.node.attachRowRange
+                  ? editingMeta.node.attachRowRange[0] === editingMeta.node.attachRowRange[1]
+                    ? `Vuelta ${editingMeta.node.attachRowRange[0]}v`
+                    : `Vueltas ${editingMeta.node.attachRowRange[0]}v-${editingMeta.node.attachRowRange[1]}v`
+                  : `Altura ${Math.round(editingMeta.node.heightRatio * 100)}%`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectAssemblyPiece(null)}
+              className="rounded-lg p-1 text-charcoal/50 transition hover:bg-pastel-soft hover:text-charcoal"
+              aria-label="Cerrar panel de ajuste"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-2 text-[11px]">
+            <label className="block">
+              <span className="mb-0.5 block font-bold text-charcoal/70">Zona</span>
+              <select
+                id="assembly-hud-zone"
+                value={editingMeta.node.zone}
+                onChange={(e) =>
+                  onUpdatePieceConnection(editingMeta.piece.id, {
+                    parentName: editingMeta.parentPiece.name,
+                    zone: e.target.value as AttachZone,
+                  })
+                }
+                className="w-full rounded-lg border border-pastel bg-white px-2 py-1 text-[11px] font-bold text-charcoal outline-none focus:border-coral"
+              >
+                {(Object.keys(ATTACH_ZONE_LABELS) as AttachZone[]).map((zoneKey) => (
+                  <option key={zoneKey} value={zoneKey}>
+                    {ATTACH_ZONE_LABELS[zoneKey]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {editingMeta.parentPiece.rounds.length >= 2 && (() => {
+              const pRounds = editingMeta.parentPiece.rounds;
+              const firstR = pRounds[0].roundNumber;
+              const lastR = pRounds[pRounds.length - 1].roundNumber;
+              const currentR = editingMeta.node.attachRowRange
+                ? Math.round(
+                    (editingMeta.node.attachRowRange[0] + editingMeta.node.attachRowRange[1]) * 0.5
+                  )
+                : Math.round(firstR + editingMeta.node.heightRatio * (lastR - firstR));
+              const clampedR = Math.max(firstR, Math.min(lastR, currentR));
+              return (
+                <label className="block">
+                  <div className="flex justify-between font-bold text-charcoal/70">
+                    <span>Vuelta / Altura</span>
+                    <span className="font-mono text-coral-dark">{clampedR}v</span>
+                  </div>
+                  <input
+                    id="assembly-hud-round"
+                    type="range"
+                    min={firstR}
+                    max={lastR}
+                    step={1}
+                    value={clampedR}
+                    onChange={(e) => {
+                      const nextR = Number(e.target.value);
+                      const ratio =
+                        lastR > firstR
+                          ? Math.max(0.02, Math.min(0.98, (nextR - firstR) / (lastR - firstR)))
+                          : 0.5;
+                      onUpdatePieceConnection(editingMeta.piece.id, {
+                        parentName: editingMeta.parentPiece.name,
+                        attachRowRange: [nextR, nextR],
+                        heightRatio: Math.round(ratio * 100) / 100,
+                      });
+                    }}
+                    className="amiguminat-slider mt-1 w-full"
+                  />
+                </label>
+              );
+            })()}
+
+            <label className="block">
+              <div className="flex justify-between font-bold text-charcoal/70">
+                <span>Profundidad</span>
+                <span className="font-mono text-coral-dark">
+                  {Math.round(editingMeta.node.insertDepth * 100)}%
+                </span>
+              </div>
+              <input
+                id="assembly-hud-depth"
+                type="range"
+                min={0}
+                max={100}
+                step={2}
+                value={Math.round(editingMeta.node.insertDepth * 100)}
+                onChange={(e) =>
+                  onUpdatePieceConnection(editingMeta.piece.id, {
+                    parentName: editingMeta.parentPiece.name,
+                    insertDepth: Number(e.target.value) / 100,
+                  })
+                }
+                className="amiguminat-slider mt-1 w-full"
+              />
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between font-bold text-charcoal/70">
+                <span>Ángulo</span>
+                <span className="font-mono text-coral-dark">
+                  {Math.round(editingMeta.node.angleDeg)}°
+                </span>
+              </div>
+              <input
+                id="assembly-hud-angle"
+                type="range"
+                min={-120}
+                max={120}
+                step={2}
+                value={Math.max(-120, Math.min(120, Math.round(editingMeta.node.angleDeg)))}
+                onChange={(e) =>
+                  onUpdatePieceConnection(editingMeta.piece.id, {
+                    parentName: editingMeta.parentPiece.name,
+                    angleDeg: Number(e.target.value),
+                  })
+                }
+                className="amiguminat-slider mt-1 w-full"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {/* Subtle hint */}
-      <div className="pointer-events-none absolute right-3 bottom-[104px] hidden rounded-full bg-cream/85 px-2.5 py-1 text-[10px] font-semibold text-charcoal/60 shadow-2xs backdrop-blur-xs sm:block">
-        Arrastra para rotar · Rueda para zoom
-      </div>
+      {!editingMeta && (
+        <div className="pointer-events-none absolute right-3 bottom-[104px] hidden rounded-full bg-cream/85 px-2.5 py-1 text-[10px] font-semibold text-charcoal/60 shadow-2xs backdrop-blur-xs sm:block">
+          Arrastra para rotar · Rueda para zoom
+        </div>
+      )}
 
       {/* Floating bottom progress bar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3">

@@ -159,4 +159,36 @@ Color: verde
     expect(leaves?.shapeMode).toBe('hoja');
     expect(leaves?.parentName).toBe('TALLO');
   });
+
+  it('propaga attachRowRange y azimuthOffsetStitches (explícito y en prosa) y deriva heightRatio', () => {
+    const pattern = `CABEZA
+Color: amarillo
+1v: am de 6pb (6)
+2v-16v: 6pb (6)
+
+OREJAS (×2)
+Color: café
+Conectar: CABEZA, lados, cosido, vuelta 12v-15v, desp 2 pts
+1v: am de 6pb (6)
+
+MANCHA
+Color: café
+Coser entre las vueltas 5 y 7
+1v: am de 6pb (6)`;
+
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const graph = resolveAssemblyGraph(parsed);
+
+    const ears = graph.byId.get(parsed.pieces[1].id);
+    expect(ears?.attachRowRange).toEqual([12, 15]);
+    expect(ears?.azimuthOffsetStitches).toBe(2);
+    expect(ears?.heightRatio).toBeCloseTo((13.5 - 1) / (16 - 1), 2);
+    expect(ears?.autoSummary).toContain('12v-15v');
+
+    const spot = graph.byId.get(parsed.pieces[2].id);
+    expect(spot?.attachRowRange).toEqual([5, 7]);
+    expect(spot?.heightRatio).toBeCloseTo((6 - 1) / (16 - 1), 2);
+    expect(spot?.autoSummary).toContain('5v-7v');
+  });
 });

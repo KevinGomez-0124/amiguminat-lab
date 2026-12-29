@@ -45,6 +45,8 @@ export interface ResolvedPieceConnection {
   heightRatio: number;
   insertDepth: number;
   angleDeg: number;
+  attachRowRange?: [number, number] | null;
+  azimuthOffsetStitches?: number;
   explicit: boolean;
   autoSummary: string;
 }
@@ -489,6 +491,25 @@ export function resolveAssemblyGraph(pattern: ParsedPattern): AssemblyGraph {
       const parentPiece = findParentPieceByName(conn.parentName, piece.id, pieces);
       const joinLabel = JOIN_TYPE_LABELS[conn.joinType];
       const depthPct = Math.round((conn.insertDepth ?? inferred.insertDepth) * 100);
+      let computedHeightRatio = conn.heightRatio ?? inferred.heightRatio;
+      if (
+        conn.heightRatio === undefined &&
+        conn.attachRowRange &&
+        parentPiece &&
+        parentPiece.rounds.length > 1
+      ) {
+        const midR = (conn.attachRowRange[0] + conn.attachRowRange[1]) * 0.5;
+        const firstR = parentPiece.rounds[0].roundNumber;
+        const lastR = parentPiece.rounds[parentPiece.rounds.length - 1].roundNumber;
+        if (lastR > firstR) {
+          computedHeightRatio = Math.max(0.02, Math.min(0.98, (midR - firstR) / (lastR - firstR)));
+        }
+      }
+      const rowSuffix = conn.attachRowRange
+        ? conn.attachRowRange[0] === conn.attachRowRange[1]
+          ? ` (${conn.attachRowRange[0]}v)`
+          : ` (${conn.attachRowRange[0]}v-${conn.attachRowRange[1]}v)`
+        : '';
       resolved = {
         pieceId: piece.id,
         parentId: parentPiece ? parentPiece.id : null,
@@ -500,13 +521,45 @@ export function resolveAssemblyGraph(pattern: ParsedPattern): AssemblyGraph {
           piece.shapeMode && piece.shapeMode !== 'normal'
             ? piece.shapeMode
             : defaultShapeForRole(inferred.role),
-        heightRatio: conn.heightRatio ?? inferred.heightRatio,
+        heightRatio: computedHeightRatio,
         insertDepth: conn.insertDepth ?? inferred.insertDepth,
         angleDeg: conn.angleDeg ?? inferred.angleDeg,
+        ...(conn.attachRowRange
+          ? { attachRowRange: [...conn.attachRowRange] as [number, number] }
+          : {}),
+        ...(conn.azimuthOffsetStitches !== undefined
+          ? { azimuthOffsetStitches: conn.azimuthOffsetStitches }
+          : {}),
         explicit: true,
         autoSummary: parentPiece
-          ? `${joinLabel} en ${ATTACH_ZONE_LABELS[conn.zone].toLowerCase()} de ${parentPiece.name} (${depthPct}%)`
+          ? `${joinLabel} en ${ATTACH_ZONE_LABELS[conn.zone].toLowerCase()} de ${parentPiece.name}${rowSuffix} (${depthPct}%)`
           : 'Pieza raíz (explícita)',
+      };
+    } else if (piece.connection && piece.connection.attachRowRange) {
+      const conn = piece.connection;
+      const parentPiece =
+        (conn.parentName ? findParentPieceByName(conn.parentName, piece.id, pieces) : null) ??
+        (inferred.parentId ? pieces.find((p) => p.id === inferred.parentId) ?? null : null);
+      let computedHeightRatio = inferred.heightRatio;
+      if (parentPiece && parentPiece.rounds.length > 1) {
+        const midR = (conn.attachRowRange![0] + conn.attachRowRange![1]) * 0.5;
+        const firstR = parentPiece.rounds[0].roundNumber;
+        const lastR = parentPiece.rounds[parentPiece.rounds.length - 1].roundNumber;
+        if (lastR > firstR) {
+          computedHeightRatio = Math.max(0.02, Math.min(0.98, (midR - firstR) / (lastR - firstR)));
+        }
+      }
+      const rowSuffix =
+        conn.attachRowRange![0] === conn.attachRowRange![1]
+          ? ` (${conn.attachRowRange![0]}v)`
+          : ` (${conn.attachRowRange![0]}v-${conn.attachRowRange![1]}v)`;
+      resolved = {
+        ...inferred,
+        parentId: parentPiece ? parentPiece.id : inferred.parentId,
+        parentName: parentPiece ? parentPiece.name : inferred.parentName,
+        heightRatio: computedHeightRatio,
+        attachRowRange: [...conn.attachRowRange!] as [number, number],
+        autoSummary: `${inferred.autoSummary}${rowSuffix}`,
       };
     }
 

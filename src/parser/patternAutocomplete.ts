@@ -391,7 +391,7 @@ export function getPatternAutocomplete(
         const trimmed = headerMatchLines[i].trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         if (
-          /^(?:color|hilo|forma|sentido|eje|orientaci[oó]n|relleno|cierre|base|tensar|ojos?|nariz|cejas?|boca|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
+          /^(?:color|hilo|forma|sentido|eje|orientaci[oó]n|relleno|cierre|base|tensar|unir\s+piernas?|puente|mechones?|ojos?|nariz|cejas?|boca|conectar|unir\s+a|coser\s+a|gajos|cambio\s+(?:de\s+)?color)\b/i.test(
             trimmed
           )
         ) {
@@ -455,6 +455,8 @@ export function getPatternAutocomplete(
     } else {
       ctx = 'Ajustes finos';
       items = [
+        { id: 'conn-vuelta', label: 'vuelta 10v-12v', insertText: 'vuelta 10v-12v', detail: 'Vuelta exacta del padre donde coser la pieza', badge: 'Vuelta', kind: 'connect' as const },
+        { id: 'conn-desp', label: 'desp 2 pts', insertText: 'desp 2 pts', detail: 'Desplazamiento angular en puntos sobre el padre', badge: 'Desp', kind: 'connect' as const },
         { id: 'conn-alt', label: 'altura 75%', insertText: 'altura 75%', detail: 'Altura sobre la pieza padre', badge: 'Alt', kind: 'connect' as const },
         { id: 'conn-prof', label: 'prof 78%', insertText: 'prof 78%', detail: 'Profundidad de inserción/incrustación', badge: 'Prof', kind: 'connect' as const },
         { id: 'conn-ang', label: 'ángulo 30°', insertText: 'ángulo 30°', detail: 'Inclinación en grados', badge: 'Áng', kind: 'connect' as const },
@@ -684,7 +686,9 @@ export function getPatternAutocomplete(
     { id: 'dir-relleno', label: 'Relleno: ', insertText: 'Relleno: ', detail: 'firme, ligero o sin-relleno (volumen físico)', badge: 'Física', kind: 'directive' },
     { id: 'dir-cierre', label: 'Cierre: ', insertText: 'Cierre: ', detail: 'doblado (pinza real), anillo o abierto', badge: 'Física', kind: 'directive' },
     { id: 'dir-base', label: 'Base: ', insertText: 'Base: ', detail: 'cadena-oval o anillo mágico', badge: 'Base', kind: 'directive' },
-    { id: 'dir-tensar', label: 'Tensar: ', insertText: 'Tensar: ', detail: 'Hilos internos (ojos, 8v, 28% o 6v-12v, 25%)', badge: 'Tensor', kind: 'directive' }
+    { id: 'dir-tensar', label: 'Tensar: ', insertText: 'Tensar: ', detail: 'Hilos internos (ojos, 8v, 28% o 6v-12v, 25%)', badge: 'Tensor', kind: 'directive' },
+    { id: 'dir-unir-piernas', label: 'Unir piernas: 3cad', insertText: 'Unir piernas: 3cad', detail: 'Puente de cadenetas entre piernas al unir al torso', badge: 'Piernas', kind: 'directive' },
+    { id: 'dir-mechones', label: 'Mechones: 16 de 14cad', insertText: 'Mechones: 16 de 14cad', detail: 'Simulación física de mechones de cabello con gravedad', badge: 'Cabello', kind: 'directive' }
   );
 
   // Piece header templates

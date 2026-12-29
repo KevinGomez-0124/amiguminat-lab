@@ -99,7 +99,15 @@ export interface PieceConnection {
   heightRatio?: number;
   insertDepth?: number;
   angleDeg?: number;
+  attachRowRange?: [number, number] | null;
+  azimuthOffsetStitches?: number;
   explicit: boolean;
+}
+
+export interface HairStrandsSpec {
+  count: number;
+  chainLength: number;
+  curl?: number;
 }
 
 export interface YarnColor {
@@ -128,6 +136,7 @@ export interface ParsedRound {
   sourceLine: number;
   rawText: string;
   isMagicRing: boolean;
+  isShortRow?: boolean;
   loopMode: LoopMode;
   expectedBase: number | null;
   consumedCount: number;
@@ -155,10 +164,18 @@ export interface ParsedPiece {
   startStyle?: StartStyle;
   sculptingTies?: SculptingTie[];
   eyeRowRange?: [number, number] | null;
+  eyeStitchSeparation?: number | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
+  noseWidthStitches?: number | null;
   eyebrowColorHex?: string | null;
+  eyebrowRowRange?: [number, number] | null;
+  eyebrowWidthStitches?: number | null;
   mouthColorHex?: string | null;
+  mouthRowRange?: [number, number] | null;
+  mouthWidthStitches?: number | null;
+  legJoinBridgeChains?: number;
+  hairStrands?: HairStrandsSpec | null;
   connection: PieceConnection | null;
   headerLine: number;
   rounds: ParsedRound[];

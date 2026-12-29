@@ -575,4 +575,117 @@ Tensar: 2v-5v, 20%
     expect(reparsed.pieces[0].closeStyle).toBe('doblado');
     expect(reparsed.pieces[0].sculptingTies).toHaveLength(2);
   });
+
+  it('parsea coordenadas exactas en puntos para ojos, nariz, cejas, boca, unir piernas y mechones (explícito y prosa)', () => {
+    const pattern = `CABEZA
+Color: piel
+Ojos: 10v-11v, 6 pts
+Nariz: 8v-9v, 3 pts, negro
+Cejas: 13v, 3 pts, negro
+Boca: 6v, 4 pts, rojo
+1v: am de 6pb (6)
+
+PIERNAS (×2)
+Color: azul
+Unir piernas: 3cad
+1v: am de 6pb (6)
+
+CABELLO
+Color: café
+Mechones: 16 de 14cad, rizo 35%
+1v: am de 6pb (6)
+
+OREJAS (×2)
+Color: piel
+Coser entre las vueltas 12 y 15
+1v: am de 6pb (6)
+
+CABEZA PROSA
+Colocar ojos entre las vueltas 9 y 10 con 7 puntos de separación
+Bordar nariz negra cubriendo 3 puntos
+Unir ambas piernas con 4 cadenetas
+Tejer 12 mechones de 10 cadenetas
+1v: am de 6pb (6)`;
+
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+
+    const head = parsed.pieces[0];
+    expect(head.eyeRowRange).toEqual([10, 11]);
+    expect(head.eyeStitchSeparation).toBe(6);
+    expect(head.noseRowRange).toEqual([8, 9]);
+    expect(head.noseWidthStitches).toBe(3);
+    expect(head.eyebrowRowRange).toEqual([13, 13]);
+    expect(head.eyebrowWidthStitches).toBe(3);
+    expect(head.mouthRowRange).toEqual([6, 6]);
+    expect(head.mouthWidthStitches).toBe(4);
+
+    const legs = parsed.pieces[1];
+    expect(legs.legJoinBridgeChains).toBe(3);
+
+    const hair = parsed.pieces[2];
+    expect(hair.hairStrands).toEqual({ count: 16, chainLength: 14, curl: 0.35 });
+
+    const ears = parsed.pieces[3];
+    expect(ears.connection?.attachRowRange).toEqual([12, 15]);
+
+    const prose = parsed.pieces[4];
+    expect(prose.eyeRowRange).toEqual([9, 10]);
+    expect(prose.eyeStitchSeparation).toBe(7);
+    expect(prose.noseWidthStitches).toBe(3);
+    expect(prose.legJoinBridgeChains).toBe(4);
+    expect(prose.hairStrands).toEqual({ count: 12, chainLength: 10 });
+
+    // Round-trip via patternSerializer preserves all new fields
+    const visual = parseToVisualModel(
+      `CABEZA
+Color: piel
+Ojos: 10v-11v, 6 pts
+Nariz: 8v-9v, 3 pts, negro
+Cejas: 13v, 3 pts, negro
+Boca: 6v, 4 pts, rojo
+Unir piernas: 3cad
+Mechones: 16 de 14cad, rizo 35%
+1v: am de 6pb (6)
+
+OREJAS (×2)
+Color: piel
+Conectar: CABEZA, lados, cosido, vuelta 12v-15v, desp 2 pts
+1v: am de 6pb (6)`,
+      DEFAULT_YARN_PALETTE
+    );
+    const serialized = serializeVisualModel(visual);
+    expect(serialized).toContain('Ojos: 10v-11v, 6 pts');
+    expect(serialized).toContain('Nariz: 8v-9v, 3 pts, negro');
+    expect(serialized).toContain('Cejas: 13v, 3 pts, negro');
+    expect(serialized).toContain('Boca: 6v, 4 pts, rojo');
+    expect(serialized).toContain('Unir piernas: 3cad');
+    expect(serialized).toContain('Mechones: 16 de 14cad, rizo 35%');
+    expect(serialized).toContain('vuelta 12v-15v');
+    expect(serialized).toContain('desp 2 pts');
+
+    const reparsed = parseCrochetPattern(serialized, DEFAULT_YARN_PALETTE);
+    expect(reparsed.hasErrors).toBe(false);
+    expect(reparsed.pieces[0].eyeStitchSeparation).toBe(6);
+    expect(reparsed.pieces[1].connection?.attachRowRange).toEqual([12, 15]);
+    expect(reparsed.pieces[1].connection?.azimuthOffsetStitches).toBe(2);
+  });
+
+  it('mantiene shapeMode normal en vueltas cortas parciales (isShortRow) sobre anillo mágico y valida la siguiente vuelta completa', () => {
+    const pattern = `TALON
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb (12)
+4v: 5pb, girar (5)
+5v: 12pb (12)`;
+
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const piece = parsed.pieces[0];
+    expect(piece.shapeMode).toBe('normal');
+    expect(piece.rounds[3].isShortRow).toBe(true);
+    expect(piece.rounds[3].status).toBe('valid');
+    expect(piece.rounds[4].status).toBe('valid');
+    expect(piece.rounds[4].expectedBase).toBe(12);
+  });
 });

@@ -611,4 +611,45 @@ ${extra}
     };
     expect(eyeSpan(tied)).toBeLessThan(eyeSpan(firm) * 0.9);
   });
+
+  it('resuelve vueltas cortas parciales (isShortRow) como cuña frontal sin NaN ni encoger el tubo', () => {
+    const pattern = `TALON
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: 12pb (12)
+4v: 5pb, girar (5)
+5v: 12pb (12)`;
+    const parsed = parseCrochetPattern(pattern, DEFAULT_YARN_PALETTE);
+    expect(parsed.hasErrors).toBe(false);
+    const p = parsed.pieces[0];
+    const s = solveCrochetPiece(p, p.rounds, 'X');
+
+    for (let i = 0; i < s.positions.length; i += 1) {
+      expect(Number.isFinite(s.positions[i])).toBe(true);
+    }
+    expect(Number.isFinite(s.meanStrain)).toBe(true);
+    const shortRing = s.rings[3];
+    expect(shortRing.round.isShortRow).toBe(true);
+    expect(s.ringAvgZ[3]).toBeGreaterThan(0.2);
+  });
+
+  it('achata y redondea una calabaza con Gajos: 6 frente a la versión lisa', () => {
+    const base = (extra: string) => `CALABAZA
+${extra}
+1v: am de 6pb (6)
+2v: 6aum (12)
+3v: (1pb, 1aum)×6 (18)
+4v: (2pb, 1aum)×6 (24)
+5v-9v: 24pb (24)
+10v: (2pb, 1dism)×6 (18)
+11v: (1pb, 1dism)×6 (12)
+12v: 6dism (6)`;
+    const smoothP = parseCrochetPattern(base(''), DEFAULT_YARN_PALETTE).pieces[0];
+    const ribbedP = parseCrochetPattern(base('Gajos: 6'), DEFAULT_YARN_PALETTE).pieces[0];
+    const smooth = solveCrochetPiece(smoothP, smoothP.rounds, 'X');
+    const ribbed = solveCrochetPiece(ribbedP, ribbedP.rounds, 'X');
+
+    expect(ribbed.height).toBeLessThan(smooth.height * 0.9);
+    expect(2 * ribbed.maxRadius).toBeGreaterThan(ribbed.height);
+  });
 });

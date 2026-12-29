@@ -201,10 +201,11 @@ function computeVertexNormals(
     const count = ring.count;
     if (count === 0) continue;
 
+    const isShort = ring.round.isShortRow === true;
     for (let j = 0; j < count; j += 1) {
       const idx = ring.nodeStart + j;
-      const prev = ring.nodeStart + wrapIndex(j - 1, count);
-      const next = ring.nodeStart + wrapIndex(j + 1, count);
+      const prev = ring.nodeStart + (isShort ? Math.max(0, j - 1) : wrapIndex(j - 1, count));
+      const next = ring.nodeStart + (isShort ? Math.min(count - 1, j + 1) : wrapIndex(j + 1, count));
 
       // Horizontal tangent T_u (along increasing theta)
       const tux = positions[next * 3] - positions[prev * 3];
@@ -688,6 +689,7 @@ export function solveCrochetPiece(
   const rawTopCap =
     visibleRounds.length >= 3 &&
     prevRound !== null &&
+    !lastRound.isShortRow &&
     lastRound.producedCount <= 8 &&
     lastRound.producedCount < prevRound.producedCount;
   const effectiveCloseStyle: CloseStyle =
@@ -726,7 +728,7 @@ export function solveCrochetPiece(
     effectiveStartStyle !== 'cadena-oval' &&
     soleEndRingIdx === -1 &&
     rings.length >= 2 &&
-    rings.every((rr, idx) => idx === 0 || rr.count > rings[idx - 1].count);
+    rings.every((rr, idx) => !rr.round.isShortRow && (idx === 0 || rr.count > rings[idx - 1].count));
 
   const effectiveStuffing: StuffingLevel =
     _piece.stuffingLevel && _piece.stuffingLevel !== 'auto'
@@ -808,10 +810,79 @@ export function solveCrochetPiece(
       continue;
     }
 
-    const prevRing = rings[r - 1];
+    if (ring.round.isShortRow) {
+      let baseIdx = r - 1;
+      let shortDepth = 1;
+      while (baseIdx > 0 && rings[baseIdx].round.isShortRow) {
+        baseIdx -= 1;
+        shortDepth += 1;
+      }
+      const baseR = ringBaseRadii[baseIdx];
+      const baseFrame = ringFrames[baseIdx];
+      ringBaseRadii[r] = baseR;
+      ringFrames[r] = baseFrame;
+      const avgW = circ / Math.max(1, count);
+      const halfArc = Math.min(
+        Math.PI * 0.72,
+        ((Math.max(1, count - 1) * avgW) / Math.max(0.3, baseR)) * 0.5
+      );
+      const lift = avgH * 0.85 * shortDepth;
+      const prevRowRing = rings[r - 1];
+      const prevRowAngles = ringAngles[r - 1];
+      for (let j = 0; j < count; j += 1) {
+        const t = count === 1 ? 0.5 : j / (count - 1);
+        const ang = Math.PI / 2 + (t - 0.5) * 2 * halfArc;
+        ringAngles[r][j] = ang;
+        const arch = Math.sin(t * Math.PI);
+        const localR = baseR + avgH * 0.14 * arch;
+        const uCoord = Math.cos(ang) * localR;
+        const vCoord = Math.sin(ang) * localR;
+        const nCoord = lift * (0.65 + 0.35 * arch);
+        const idx = ring.nodeStart + j;
+        positions[idx * 3] =
+          baseFrame.C[0] + baseFrame.U[0] * uCoord + baseFrame.V[0] * vCoord + baseFrame.N[0] * nCoord;
+        positions[idx * 3 + 1] =
+          baseFrame.C[1] + baseFrame.U[1] * uCoord + baseFrame.V[1] * vCoord + baseFrame.N[1] * nCoord;
+        positions[idx * 3 + 2] =
+          baseFrame.C[2] + baseFrame.U[2] * uCoord + baseFrame.V[2] * vCoord + baseFrame.N[2] * nCoord;
+
+        let bestP = 0;
+        let bestDiff = Infinity;
+        for (let pj = 0; pj < prevRowRing.count; pj += 1) {
+          const d = Math.abs(
+            Math.atan2(Math.sin(prevRowAngles[pj] - ang), Math.cos(prevRowAngles[pj] - ang))
+          );
+          if (d < bestDiff) {
+            bestDiff = d;
+            bestP = pj;
+          }
+        }
+        stitchParentNodeList[idx] = [prevRowRing.nodeStart + bestP];
+        if (prevRowRing.round.isShortRow) {
+          const s0 = (j / count) * Math.max(1, prevRowRing.count - 1);
+          const s1 = ((j + 1) / count) * Math.max(1, prevRowRing.count - 1);
+          ring.parentSpanStart[j] = s0 + 0.5;
+          ring.parentSpanEnd[j] = s1 + 0.5;
+        } else {
+          const angStart = Math.PI / 2 + (j / count - 0.5) * 2 * halfArc;
+          const angEnd = Math.PI / 2 + ((j + 1) / count - 0.5) * 2 * halfArc;
+          const s0 = ((angStart + Math.PI / 2) / (Math.PI * 2)) * prevRowRing.count;
+          const s1 = ((angEnd + Math.PI / 2) / (Math.PI * 2)) * prevRowRing.count;
+          ring.parentSpanStart[j] = s0 + 0.5;
+          ring.parentSpanEnd[j] = s1 + 0.5;
+        }
+      }
+      continue;
+    }
+
+    let prevFullIdx = r - 1;
+    while (prevFullIdx > 0 && rings[prevFullIdx].round.isShortRow) {
+      prevFullIdx -= 1;
+    }
+    const prevRing = rings[prevFullIdx];
     const prevCount = prevRing.count;
-    const prevR = ringBaseRadii[r - 1];
-    const prevFrame = ringFrames[r - 1];
+    const prevR = ringBaseRadii[prevFullIdx];
+    const prevFrame = ringFrames[prevFullIdx];
     const dr = radius - prevR;
     let prevCirc = 0;
     for (let pj = 0; pj < prevCount; pj += 1) {
@@ -853,7 +924,7 @@ export function solveCrochetPiece(
     }
 
     // Inherit smooth circular angles and subtract circular mean drift so tapestry stays dead-center (+Z)
-    const prevAngles = ringAngles[r - 1];
+    const prevAngles = ringAngles[prevFullIdx];
     const basePhase = effectiveStartStyle === 'cadena-oval' ? Math.PI : -Math.PI / 2;
     let driftSin = 0;
     let driftCos = 0;
@@ -1198,14 +1269,18 @@ export function solveCrochetPiece(
     const count = ring.count;
     const stitches = ring.round.stitches;
 
+    const isShortRing = ring.round.isShortRow === true;
+    const hLoopLimit = isShortRing ? Math.max(0, count - 1) : count;
     let ringWidthSum = 0;
     for (let j = 0; j < count; j += 1) {
-      const nextJ = wrapIndex(j + 1, count);
+      ringWidthSum += getStitchWidth(stitches[j], params);
+    }
+    for (let j = 0; j < hLoopLimit; j += 1) {
+      const nextJ = isShortRing ? j + 1 : wrapIndex(j + 1, count);
       const a = ring.nodeStart + j;
       const b = ring.nodeStart + nextJ;
       const wA = getStitchWidth(stitches[j], params);
       const wB = getStitchWidth(stitches[nextJ], params);
-      ringWidthSum += wA;
       const rest = (wA + wB) * 0.5;
       constraints.push({
         a,
@@ -1226,9 +1301,11 @@ export function solveCrochetPiece(
       const isFoldedRim = effectiveCloseStyle === 'doblado' && r === rings.length - 1;
       const bendStretch = isFoldedRim ? 0.08 : 0.22;
       const bendCompress = isFoldedRim ? 0.08 : 0.28;
-      for (let j = 0; j < count; j += 1) {
-        const prevIdx = ring.nodeStart + wrapIndex(j - 1, count);
-        const nextIdx = ring.nodeStart + wrapIndex(j + 1, count);
+      const bStart = isShortRing ? 1 : 0;
+      const bEnd = isShortRing ? count - 1 : count;
+      for (let j = bStart; j < bEnd; j += 1) {
+        const prevIdx = ring.nodeStart + (isShortRing ? j - 1 : wrapIndex(j - 1, count));
+        const nextIdx = ring.nodeStart + (isShortRing ? j + 1 : wrapIndex(j + 1, count));
         constraints.push({
           a: prevIdx,
           b: nextIdx,
@@ -1241,7 +1318,13 @@ export function solveCrochetPiece(
 
     if (r === 0) continue;
 
-    const prevRing = rings[r - 1];
+    let vPrevIdx = r - 1;
+    if (!isShortRing) {
+      while (vPrevIdx > 0 && rings[vPrevIdx].round.isShortRow) {
+        vPrevIdx -= 1;
+      }
+    }
+    const prevRing = rings[vPrevIdx];
     const prevCount = prevRing.count;
 
     for (let j = 0; j < count; j += 1) {
@@ -1439,8 +1522,8 @@ export function solveCrochetPiece(
         constraints.push({
           a: botNode,
           b: topNode,
-          rest: initH * 0.65,
-          stretchStiff: 0.86,
+          rest: initH * 0.62,
+          stretchStiff: 0.85,
           compressStiff: 0.05,
           kind: 'tie',
         });
@@ -1450,8 +1533,8 @@ export function solveCrochetPiece(
           constraints.push({
             a: botNode,
             b: topR.nodeStart + j,
-            rest: initH * 0.68,
-            stretchStiff: 0.56,
+            rest: initH * 0.64,
+            stretchStiff: 0.60,
             compressStiff: 0.0,
             kind: 'tie',
           });
@@ -1460,13 +1543,10 @@ export function solveCrochetPiece(
     }
 
     const ribs = _piece.ribsCount;
-    // Uniform soft vertical compression across upper/lower shoulder rings (no jagged crown notches)
-    const shoulderLimit = Math.min(1, Math.floor(rings.length / 2) - 1);
-    for (let r = 0; r <= shoulderLimit; r += 1) {
-      const oppR = rings.length - 1 - r;
-      if (oppR <= r) continue;
-      const lowerR = rings[r];
-      const upperR = rings[oppR];
+    // Center dimple only (r=0 <-> top) so 10v/11v shoulders arch smoothly upward over the lobes
+    {
+      const lowerR = rings[0];
+      const upperR = rings[rings.length - 1];
       const steps = Math.min(lowerR.count, upperR.count);
       for (let s = 0; s < steps; s += 1) {
         const a = lowerR.nodeStart + wrapIndex(Math.round((s / steps) * lowerR.count), lowerR.count);
@@ -1479,7 +1559,7 @@ export function solveCrochetPiece(
         constraints.push({
           a,
           b,
-          rest: initDist * 0.78,
+          rest: initDist * 0.68,
           stretchStiff: 0.45,
           compressStiff: 0.0,
           kind: 'tie',
@@ -1487,21 +1567,50 @@ export function solveCrochetPiece(
       }
     }
 
-    // Smooth cosine-weighted distributed radial tension across intermediate rings
-    for (let r = 1; r < rings.length - 1; r += 1) {
+    // Shoulder-to-shoulder barrel compression so 4v-9v bulge smoothly outward under stuffing pressure
+    const rLow = Math.max(1, Math.floor(rings.length * 0.25));
+    const rHigh = rings.length - 1 - rLow;
+    if (rHigh > rLow + 1) {
+      const lowerR = rings[rLow];
+      const upperR = rings[rHigh];
+      const steps = Math.min(lowerR.count, upperR.count);
+      for (let s = 0; s < steps; s += 1) {
+        const idxA = wrapIndex(Math.round((s / steps) * lowerR.count), lowerR.count);
+        const idxB = wrapIndex(Math.round((s / steps) * upperR.count), upperR.count);
+        const a = lowerR.nodeStart + idxA;
+        const b = upperR.nodeStart + idxB;
+        const initDist = Math.hypot(
+          positions[b * 3] - positions[a * 3],
+          positions[b * 3 + 1] - positions[a * 3 + 1],
+          positions[b * 3 + 2] - positions[a * 3 + 2]
+        );
+        const wGroove = Math.pow(0.5 + 0.5 * Math.cos(ribs * (ringAngles[rLow][idxA] + Math.PI / 2)), 1.35);
+        constraints.push({
+          a,
+          b,
+          rest: initDist * (0.72 - 0.10 * wGroove),
+          stretchStiff: 0.36 + 0.18 * wGroove,
+          compressStiff: 0.0,
+          kind: 'tie',
+        });
+      }
+    }
+
+    // Smooth scalloped radial grooves across middle rings
+    for (let r = 2; r < rings.length - 2; r += 1) {
       const rr = rings[r];
       if (rr.count < 8) continue;
       const tRing = r / Math.max(1, rings.length - 1);
-      const env = Math.sin(Math.PI * tRing);
-      if (env <= 0.20) continue;
+      const env = Math.pow(Math.sin(Math.PI * tRing), 1.4);
+      if (env <= 0.15) continue;
 
       const isEven = rr.count % 2 === 0;
       const jLimit = isEven ? rr.count / 2 : rr.count;
       const halfStep = Math.floor(rr.count / 2);
 
       for (let j = 0; j < jLimit; j += 1) {
-        const wGroove = Math.pow(0.5 + 0.5 * Math.cos(ribs * (ringAngles[r][j] + Math.PI / 2)), 2.0);
-        if (wGroove <= 0.22) continue;
+        const wGroove = Math.pow(0.5 + 0.5 * Math.cos(ribs * (ringAngles[r][j] + Math.PI / 2)), 1.35);
+        if (wGroove <= 0.18) continue;
         const a = rr.nodeStart + j;
         const b = rr.nodeStart + ((j + halfStep) % rr.count);
         if (a === b) continue;
@@ -1513,8 +1622,8 @@ export function solveCrochetPiece(
         constraints.push({
           a,
           b,
-          rest: chordInit * (1 - 0.26 * env * wGroove),
-          stretchStiff: (isEven ? 0.54 : 0.27) * wGroove,
+          rest: chordInit * (1 - 0.20 * env * wGroove),
+          stretchStiff: (isEven ? 0.52 : 0.26) * wGroove,
           compressStiff: 0.0,
           kind: 'tie',
         });
@@ -1631,9 +1740,11 @@ export function solveCrochetPiece(
       shellTris.push(bottomCapNode, r0.nodeStart + j, r0.nodeStart + wrapIndex(j + 1, r0.count));
     }
   }
+  let lastFullShellIdx = 0;
   for (let r = 1; r < rings.length; r += 1) {
-    const prevR = rings[r - 1];
     const currR = rings[r];
+    if (currR.round.isShortRow) continue;
+    const prevR = rings[lastFullShellIdx];
     const n0 = prevR.count;
     const n1 = currR.count;
     const s0 = prevR.nodeStart;
@@ -1655,16 +1766,17 @@ export function solveCrochetPiece(
         i1 += 1;
       }
     }
+    lastFullShellIdx = r;
   }
   if (hasTopCap && topCapNode >= 0 && rings.length > 0) {
-    const topR = rings[rings.length - 1];
+    const topR = rings[lastFullShellIdx];
     for (let j = 0; j < topR.count; j += 1) {
       shellTris.push(topCapNode, topR.nodeStart + wrapIndex(j + 1, topR.count), topR.nodeStart + j);
     }
   }
 
   const useVirtualTopCap = !hasTopCap && effectiveStuffing !== 'sin-relleno' && rings.length >= 3;
-  const topRingRef = rings.length > 0 ? rings[rings.length - 1] : null;
+  const topRingRef = rings.length > 0 ? rings[lastFullShellIdx] : null;
   const topRingStart = topRingRef ? topRingRef.nodeStart : -1;
   const topRingEnd = topRingRef ? topRingRef.nodeStart + topRingRef.count : -1;
 
@@ -1743,9 +1855,11 @@ export function solveCrochetPiece(
     effectiveStuffing !== 'sin-relleno' && rings.length >= 3 && initVolume > 1e-4;
   const targetVolume = !useVolumePressure
     ? 0
-    : effectiveStuffing === 'firme'
-      ? Math.min(vSphere * 0.96, initVolume * (isClosedLike ? 1.14 : 1.06))
-      : Math.min(vSphere * 0.92, initVolume * (effectiveStartStyle === 'cadena-oval' ? 1.05 : 1.02));
+    : _piece.ribsCount >= 4
+      ? Math.min(vSphere * 0.99, initVolume * 1.18)
+      : effectiveStuffing === 'firme'
+        ? Math.min(vSphere * 0.96, initVolume * (isClosedLike ? 1.14 : 1.06))
+        : Math.min(vSphere * 0.92, initVolume * (effectiveStartStyle === 'cadena-oval' ? 1.05 : 1.02));
 
   // Variational XPBD relaxation: exact enclosed volume + asymmetric yarn constraints + localized self-repulsion
   const normals = new Float32Array(nodeCount * 3);
@@ -1976,6 +2090,52 @@ export function solveCrochetPiece(
                 }
               }
             }
+          }
+        }
+      }
+    }
+
+    // 4. Gentle tangential smoothing every 4 iters on narrow curved tubes (prevents micro-kinks while preserving radius)
+    if (iter % 4 === 2) {
+      for (let r = 0; r < rings.length; r += 1) {
+        const rr = rings[r];
+        if (!ringIsBalancedBend[r] || rr.count > 14 || rr.count < 5 || rr.round.isShortRow) {
+          continue;
+        }
+        let cx = 0;
+        let cy = 0;
+        let cz = 0;
+        for (let j = 0; j < rr.count; j += 1) {
+          const idx = (rr.nodeStart + j) * 3;
+          cx += positions[idx];
+          cy += positions[idx + 1];
+          cz += positions[idx + 2];
+        }
+        cx /= rr.count;
+        cy /= rr.count;
+        cz /= rr.count;
+        for (let j = 0; j < rr.count; j += 1) {
+          const idx = rr.nodeStart + j;
+          if (invMass[idx] === 0 || soleNodeSet[idx] === 1) continue;
+          const prevIdx = (rr.nodeStart + wrapIndex(j - 1, rr.count)) * 3;
+          const nextIdx = (rr.nodeStart + wrapIndex(j + 1, rr.count)) * 3;
+          const ix = positions[idx * 3];
+          const iy = positions[idx * 3 + 1];
+          const iz = positions[idx * 3 + 2];
+          const origDist = Math.hypot(ix - cx, iy - cy, iz - cz);
+          if (origDist < 1e-5) continue;
+          const avgX = (positions[prevIdx] + positions[nextIdx]) * 0.5;
+          const avgY = (positions[prevIdx + 1] + positions[nextIdx + 1]) * 0.5;
+          const avgZ = (positions[prevIdx + 2] + positions[nextIdx + 2]) * 0.5;
+          const nx = ix + (avgX - ix) * 0.08 - cx;
+          const ny = iy + (avgY - iy) * 0.08 - cy;
+          const nz = iz + (avgZ - iz) * 0.08 - cz;
+          const newDist = Math.hypot(nx, ny, nz);
+          if (newDist > 1e-5) {
+            const scale = origDist / newDist;
+            positions[idx * 3] = cx + nx * scale;
+            positions[idx * 3 + 1] = cy + ny * scale;
+            positions[idx * 3 + 2] = cz + nz * scale;
           }
         }
       }

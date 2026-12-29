@@ -1,5 +1,6 @@
 import type {
   CloseStyle,
+  HairStrandsSpec,
   LoopMode,
   ParsedRound,
   PieceConnection,
@@ -50,6 +51,7 @@ export interface VisualRound {
   expectedBase: number | null;
   messages: string[];
   declaredCount: number | null;
+  isShortRow?: boolean;
   rawExpr?: string;
   endColorName?: string;
 }
@@ -66,10 +68,18 @@ export interface VisualPiece {
   startStyle?: StartStyle;
   sculptingTies?: SculptingTie[];
   eyeRowRange?: [number, number] | null;
+  eyeStitchSeparation?: number | null;
   noseRowRange?: [number, number] | null;
   noseColorHex?: string | null;
+  noseWidthStitches?: number | null;
   eyebrowColorHex?: string | null;
+  eyebrowRowRange?: [number, number] | null;
+  eyebrowWidthStitches?: number | null;
   mouthColorHex?: string | null;
+  mouthRowRange?: [number, number] | null;
+  mouthWidthStitches?: number | null;
+  legJoinBridgeChains?: number;
+  hairStrands?: HairStrandsSpec | null;
   connection: PieceConnection | null;
   baseColorName: string;
   baseColorHex: string;
@@ -345,11 +355,12 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       const distinctColors = new Set(round.stitches.map((s) => s.colorHex));
       const isTapestry = distinctColors.size > 1;
       const rawColonIdx = round.rawText.indexOf(':');
-      const extractedRawExpr = isTapestry
-        ? (rawColonIdx >= 0 ? round.rawText.slice(rawColonIdx + 1) : round.rawText)
-            .replace(/\s*\(\s*\d+\s*(?:pts?|puntos?)?\s*\)\s*$/i, '')
-            .trim()
-        : undefined;
+      const extractedRawExpr =
+        isTapestry || round.isShortRow
+          ? (rawColonIdx >= 0 ? round.rawText.slice(rawColonIdx + 1) : round.rawText)
+              .replace(/\s*\(\s*\d+\s*(?:pts?|puntos?)?\s*\)\s*$/i, '')
+              .trim()
+          : undefined;
       const startColorName = isTapestry ? round.stitches[0].colorName : round.colorName;
       const startColorHex = isTapestry ? round.stitches[0].colorHex : round.colorHex;
       const endColorName = isTapestry
@@ -369,6 +380,7 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
         expectedBase: round.expectedBase,
         messages: [...round.messages],
         declaredCount: round.declaredCount,
+        ...(round.isShortRow ? { isShortRow: true } : {}),
         rawExpr: extractedRawExpr,
         endColorName,
       });
@@ -389,11 +401,26 @@ export function parseToVisualModel(patternText: string, palette: YarnColor[]): V
       startStyle: piece.startStyle ?? 'auto',
       sculptingTies: piece.sculptingTies ? piece.sculptingTies.map((t) => ({ ...t })) : [],
       eyeRowRange: piece.eyeRowRange ? [...piece.eyeRowRange] as [number, number] : null,
+      eyeStitchSeparation: piece.eyeStitchSeparation ?? null,
       noseRowRange: piece.noseRowRange ? [...piece.noseRowRange] as [number, number] : null,
       noseColorHex: piece.noseColorHex ?? null,
+      noseWidthStitches: piece.noseWidthStitches ?? null,
       eyebrowColorHex: piece.eyebrowColorHex ?? null,
+      eyebrowRowRange: piece.eyebrowRowRange ? [...piece.eyebrowRowRange] as [number, number] : null,
+      eyebrowWidthStitches: piece.eyebrowWidthStitches ?? null,
       mouthColorHex: piece.mouthColorHex ?? null,
-      connection: piece.connection ? { ...piece.connection } : null,
+      mouthRowRange: piece.mouthRowRange ? [...piece.mouthRowRange] as [number, number] : null,
+      mouthWidthStitches: piece.mouthWidthStitches ?? null,
+      legJoinBridgeChains: piece.legJoinBridgeChains ?? 0,
+      hairStrands: piece.hairStrands ? { ...piece.hairStrands } : null,
+      connection: piece.connection
+        ? {
+            ...piece.connection,
+            ...(piece.connection.attachRowRange
+              ? { attachRowRange: [...piece.connection.attachRowRange] as [number, number] }
+              : {}),
+          }
+        : null,
       baseColorName: firstRound?.colorName ?? defaultColor.name,
       baseColorHex: firstRound?.colorHex ?? defaultColor.hex,
       rounds: groupedRounds,
@@ -406,6 +433,13 @@ export function formatConnectionDirective(conn: PieceConnection): string {
   if (conn.parentName) {
     parts.push(conn.zone);
     parts.push(conn.joinType);
+    if (conn.attachRowRange) {
+      const [r1, r2] = conn.attachRowRange;
+      parts.push(r1 === r2 ? `vuelta ${r1}v` : `vuelta ${r1}v-${r2}v`);
+    }
+    if (conn.azimuthOffsetStitches !== undefined && conn.azimuthOffsetStitches !== 0) {
+      parts.push(`desp ${conn.azimuthOffsetStitches} pts`);
+    }
     if (conn.heightRatio !== undefined) {
       parts.push(`altura ${Math.round(conn.heightRatio * 100)}%`);
     }
@@ -466,29 +500,67 @@ export function serializeVisualModel(pieces: VisualPiece[]): string {
       }
     }
 
+    if (piece.legJoinBridgeChains && piece.legJoinBridgeChains > 0) {
+      lines.push(`Unir piernas: ${piece.legJoinBridgeChains}cad`);
+    }
+
+    if (piece.hairStrands) {
+      const { count, chainLength, curl } = piece.hairStrands;
+      const curlPart = curl !== undefined && curl > 0 ? `, rizo ${Math.round(curl * 100)}%` : '';
+      lines.push(`Mechones: ${count} de ${chainLength}cad${curlPart}`);
+    }
+
     if (piece.eyeRowRange) {
       const [r1, r2] = piece.eyeRowRange;
-      lines.push(r1 === r2 ? `Ojos: ${r1}v` : `Ojos: ${r1}v-${r2}v`);
-    }
-
-    if (piece.eyebrowColorHex) {
-      lines.push(`Cejas: ${colorLabelForHex(piece.eyebrowColorHex)}`);
-    }
-
-    if (piece.noseRowRange) {
-      const [r1, r2] = piece.noseRowRange;
       const rangeStr = r1 === r2 ? `${r1}v` : `${r1}v-${r2}v`;
-      lines.push(
-        piece.noseColorHex
-          ? `Nariz: ${rangeStr}, ${colorLabelForHex(piece.noseColorHex)}`
-          : `Nariz: ${rangeStr}`
-      );
-    } else if (piece.noseColorHex) {
-      lines.push(`Nariz: ${colorLabelForHex(piece.noseColorHex)}`);
+      const sepPart =
+        piece.eyeStitchSeparation != null ? `, ${piece.eyeStitchSeparation} pts` : '';
+      lines.push(`Ojos: ${rangeStr}${sepPart}`);
     }
 
-    if (piece.mouthColorHex) {
-      lines.push(`Boca: ${colorLabelForHex(piece.mouthColorHex)}`);
+    if (piece.eyebrowColorHex || piece.eyebrowRowRange || piece.eyebrowWidthStitches != null) {
+      const bParts: string[] = [];
+      if (piece.eyebrowRowRange) {
+        const [r1, r2] = piece.eyebrowRowRange;
+        bParts.push(r1 === r2 ? `${r1}v` : `${r1}v-${r2}v`);
+      }
+      if (piece.eyebrowWidthStitches != null) {
+        bParts.push(`${piece.eyebrowWidthStitches} pts`);
+      }
+      if (piece.eyebrowColorHex) {
+        bParts.push(colorLabelForHex(piece.eyebrowColorHex));
+      }
+      lines.push(`Cejas: ${bParts.join(', ')}`);
+    }
+
+    if (piece.noseRowRange || piece.noseColorHex || piece.noseWidthStitches != null) {
+      const nParts: string[] = [];
+      if (piece.noseRowRange) {
+        const [r1, r2] = piece.noseRowRange;
+        nParts.push(r1 === r2 ? `${r1}v` : `${r1}v-${r2}v`);
+      }
+      if (piece.noseWidthStitches != null) {
+        nParts.push(`${piece.noseWidthStitches} pts`);
+      }
+      if (piece.noseColorHex) {
+        nParts.push(colorLabelForHex(piece.noseColorHex));
+      }
+      lines.push(`Nariz: ${nParts.join(', ')}`);
+    }
+
+    if (piece.mouthColorHex || piece.mouthRowRange || piece.mouthWidthStitches != null) {
+      const mParts: string[] = [];
+      if (piece.mouthRowRange) {
+        const [r1, r2] = piece.mouthRowRange;
+        mParts.push(r1 === r2 ? `${r1}v` : `${r1}v-${r2}v`);
+      }
+      if (piece.mouthWidthStitches != null) {
+        mParts.push(`${piece.mouthWidthStitches} pts`);
+      }
+      if (piece.mouthColorHex) {
+        mParts.push(colorLabelForHex(piece.mouthColorHex));
+      }
+      lines.push(`Boca: ${mParts.join(', ')}`);
     }
 
     if (piece.connection && piece.connection.explicit) {
